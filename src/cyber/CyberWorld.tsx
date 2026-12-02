@@ -1,5 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ExternalLink, Github, Mail, Send, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ExternalLink,
+  Flame,
+  Github,
+  Mail,
+  Maximize2,
+  Minimize2,
+  Send,
+  Smartphone,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { safeUrl, useContent } from '../cms/content';
 import { createKrakenScene, type KrakenSceneHandle } from './KrakenScene';
 import {
@@ -37,6 +50,12 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const craftRef = useRef<CraftState>({ x: 0, z: 0, yaw: 0, speed: 0 });
   const keysRef = useRef(new Set<string>());
   const joyOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
+  const joyWrapRef = useRef<HTMLDivElement>(null);
+  const joyKnobRef = useRef<HTMLDivElement>(null);
+  const joyStickVecRef = useRef({ forward: 0, turn: 0 });
+  const boostBtnRef = useRef<HTMLButtonElement>(null);
+  const boostPointerIdRef = useRef<number | null>(null);
+  const mobileBoostRef = useRef(false);
 
   // Live HUD refs (updated at 60fps via rAF with zero React re-renders)
   const speedBoxRef = useRef<HTMLDivElement>(null);
@@ -50,15 +69,23 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const keyDRef = useRef<HTMLSpanElement>(null);
   const keyShiftRef = useRef<HTMLSpanElement>(null);
 
-  const [isMobile, setIsMobile] = useState(() =>
+  const detectMobileDevice = () =>
     typeof window !== 'undefined' &&
-    (window.innerWidth <= 820 || window.matchMedia('(pointer: coarse)').matches)
-  );
+    (window.innerWidth <= 920 ||
+      window.matchMedia('(pointer: coarse)').matches ||
+      (navigator.maxTouchPoints > 0 && window.innerWidth <= 1024));
+
+  const detectPortrait = () =>
+    typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+
+  const [isMobile, setIsMobile] = useState(detectMobileDevice);
+  const [isPortrait, setIsPortrait] = useState(detectPortrait);
+  const [portraitDismissed, setPortraitDismissed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<WorldZone | null>(null);
   const [promptZone, setPromptZone] = useState<WorldZone | null>(null);
   const [inOuterZone, setInOuterZone] = useState(false);
-  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
   const [sceneReady, setSceneReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
   const [loaderFading, setLoaderFading] = useState(false);
@@ -93,10 +120,25 @@ export default function CyberWorld(_props: CyberWorldProps) {
 
   useEffect(() => {
     const onResize = () => {
-      setIsMobile(window.innerWidth <= 820 || window.matchMedia('(pointer: coarse)').matches);
+      setIsMobile(detectMobileDevice());
+      const portraitNow = detectPortrait();
+      setIsPortrait(portraitNow);
+      if (!portraitNow) setPortraitDismissed(false);
+    };
+    const onFullscreenChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
     };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -149,7 +191,12 @@ export default function CyberWorld(_props: CyberWorldProps) {
         setAudioOpen(false);
         keysRef.current.clear();
         joyOriginRef.current = null;
-        setJoyKnob({ x: 0, y: 0 });
+        joyStickVecRef.current = { forward: 0, turn: 0 };
+        mobileBoostRef.current = false;
+        boostPointerIdRef.current = null;
+        if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+        joyWrapRef.current?.classList.remove('is-active');
+        boostBtnRef.current?.classList.remove('is-active');
         inputRef.current = { forward: 0, turn: 0, boost: false };
       },
       onCinemaBlackoutStart: () => {
@@ -181,6 +228,8 @@ export default function CyberWorld(_props: CyberWorldProps) {
     soundRef.current?.setDucked(!!selectedZone);
     if (selectedZone && !prevSelectedRef.current) {
       soundRef.current?.playModalOpen();
+      resetJoy();
+      setMobileBoost(false);
     } else if (!selectedZone && prevSelectedRef.current) {
       soundRef.current?.playModalClose();
     }
@@ -336,27 +385,112 @@ export default function CyberWorld(_props: CyberWorldProps) {
     };
   }, [activeZone, selectedZone]);
 
-  // Mobile Virtual Joystick
-  const maxJoy = 32;
+  // Mobile Virtual Joystick & Multitouch Boost
+  const maxJoy = 34;
+  const syncMobileInput = () => {
+    const joy = joyStickVecRef.current;
+    const boosting = mobileBoostRef.current;
+    inputRef.current.turn = joy.turn;
+    inputRef.current.boost = boosting;
+    inputRef.current.forward = boosting
+      ? joy.forward < -0.1
+        ? joy.forward
+        : Math.max(joy.forward, 0.92)
+      : joy.forward;
+  };
+
   const updateJoy = (clientX: number, clientY: number) => {
     if (cinemaPhaseRef.current !== 'NONE') return;
     const origin = joyOriginRef.current;
     if (!origin) return;
     const dx = clientX - origin.cx;
     const dy = clientY - origin.cy;
-    const clamped = Math.min(Math.hypot(dx, dy), maxJoy);
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxJoy);
     const angle = Math.atan2(dy, dx);
     const kx = Math.cos(angle) * clamped;
     const ky = Math.sin(angle) * clamped;
-    setJoyKnob({ x: kx, y: ky });
-    inputRef.current.turn = kx / maxJoy;
-    inputRef.current.forward = -ky / maxJoy;
+
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
+    }
+
+    const normMag = clamped / maxJoy;
+    const deadzone = 0.11;
+    if (normMag <= deadzone) {
+      joyStickVecRef.current = { forward: 0, turn: 0 };
+      syncMobileInput();
+      return;
+    }
+
+    const scaled = (normMag - deadzone) / (1 - deadzone);
+    const normX = Math.cos(angle) * scaled;
+    const normY = Math.sin(angle) * scaled;
+
+    // Keep lateral steering smooth without accidentally triggering airbrake on slight downward thumb drift
+    let forward = 0;
+    if (normY < 0) {
+      forward = -normY;
+    } else if (normY > 0.34) {
+      forward = -((normY - 0.34) / 0.66);
+    }
+
+    joyStickVecRef.current = { forward, turn: normX };
+    syncMobileInput();
   };
+
   const resetJoy = () => {
     joyOriginRef.current = null;
-    setJoyKnob({ x: 0, y: 0 });
-    inputRef.current.turn = 0;
-    inputRef.current.forward = 0;
+    joyStickVecRef.current = { forward: 0, turn: 0 };
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+    }
+    joyWrapRef.current?.classList.remove('is-active');
+    syncMobileInput();
+  };
+
+  const setMobileBoost = (active: boolean) => {
+    if (cinemaPhaseRef.current !== 'NONE' && active) return;
+    mobileBoostRef.current = active;
+    boostBtnRef.current?.classList.toggle('is-active', active);
+    syncMobileInput();
+  };
+
+  const handleToggleFullscreen = async (lockLandscape = false) => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const activeFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+
+    try {
+      if (!activeFs || lockLandscape) {
+        if (!activeFs) {
+          if (rootEl.requestFullscreen) {
+            await rootEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+          } else if (rootEl.webkitRequestFullscreen) {
+            await rootEl.webkitRequestFullscreen();
+          }
+        }
+        const orient = screen.orientation as
+          | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
+          | undefined;
+        await orient?.lock?.('landscape').catch(() => {});
+      } else {
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      }
+    } catch {
+      // Ignore browser gesture/iOS Safari restrictions gracefully
+    }
   };
 
   const handleVolumeChange = (channel: AudioBusKey, pct: number) => {
@@ -439,6 +573,17 @@ export default function CyberWorld(_props: CyberWorldProps) {
 
           <div className="hud-top-right" ref={audioPanelRef}>
             <div className="hud-nav-row">
+              {isMobile && (
+                <button
+                  type="button"
+                  className={`cyber-btn${isFullscreen ? ' active' : ''}`}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  onClick={() => handleToggleFullscreen(false)}
+                >
+                  {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                  <span>{isFullscreen ? 'EXIT FULL' : 'FULL'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`cyber-btn cyber-audio-toggle${audioOpen ? ' active' : ''}`}
@@ -549,7 +694,11 @@ export default function CyberWorld(_props: CyberWorldProps) {
 
       {/* Bottom-Center Cyberpunk Speedometer */}
       {!selectedZone && (
-        <div ref={speedBoxRef} className="cyber-speedometer" aria-label="Ship speed telemetry">
+        <div
+          ref={speedBoxRef}
+          className={`cyber-speedometer${loaderFading || !loaderMounted ? ' is-entered' : ''}`}
+          aria-label="Ship speed telemetry"
+        >
           <div className="speedo-arc-wrap">
             <svg className="speedo-svg" viewBox="0 0 196 64" aria-hidden="true">
               <defs>
@@ -619,32 +768,108 @@ export default function CyberWorld(_props: CyberWorldProps) {
         </aside>
       )}
 
-      {/* Mobile Touch Joystick */}
+      {/* Mobile Left Flight Joystick & Right Boost Button */}
       {isMobile && !selectedZone && (
-        <div className="cyber-joystick-wrap">
-          <div
-            className="cyber-joystick"
-            aria-label="Flight joystick"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              const rect = e.currentTarget.getBoundingClientRect();
-              joyOriginRef.current = {
-                id: e.pointerId,
-                cx: rect.left + rect.width / 2,
-                cy: rect.top + rect.height / 2,
-              };
-              updateJoy(e.clientX, e.clientY);
-            }}
-            onPointerMove={(e) => {
-              if (joyOriginRef.current?.id === e.pointerId) updateJoy(e.clientX, e.clientY);
-            }}
-            onPointerUp={resetJoy}
-            onPointerCancel={resetJoy}
-          >
-            <div className="cyber-joystick-ring" />
-            <div className="cyber-joystick-knob" style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }} />
+        <>
+          <div ref={joyWrapRef} className="cyber-joystick-wrap">
+            <div
+              className="cyber-joystick"
+              aria-label="Flight joystick"
+              onPointerDown={(e) => {
+                soundRef.current?.unlock();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                const rect = e.currentTarget.getBoundingClientRect();
+                joyOriginRef.current = {
+                  id: e.pointerId,
+                  cx: rect.left + rect.width / 2,
+                  cy: rect.top + rect.height / 2,
+                };
+                joyWrapRef.current?.classList.add('is-active');
+                updateJoy(e.clientX, e.clientY);
+              }}
+              onPointerMove={(e) => {
+                if (joyOriginRef.current?.id === e.pointerId) updateJoy(e.clientX, e.clientY);
+              }}
+              onPointerUp={(e) => {
+                if (joyOriginRef.current?.id === e.pointerId) resetJoy();
+              }}
+              onPointerCancel={resetJoy}
+              onLostPointerCapture={resetJoy}
+            >
+              <div className="cyber-joystick-ring" />
+              <div ref={joyKnobRef} className="cyber-joystick-knob" />
+            </div>
+            <span className="cyber-joystick-label">STEER / THRUST</span>
           </div>
-          <span className="cyber-joystick-label">THRUST / STEER</span>
+
+          <div className="cyber-boost-wrap">
+            <button
+              ref={boostBtnRef}
+              type="button"
+              className="cyber-boost-btn"
+              aria-label="Speed boost"
+              onPointerDown={(e) => {
+                soundRef.current?.unlock();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                boostPointerIdRef.current = e.pointerId;
+                setMobileBoost(true);
+              }}
+              onPointerUp={(e) => {
+                if (boostPointerIdRef.current === e.pointerId) {
+                  boostPointerIdRef.current = null;
+                  setMobileBoost(false);
+                }
+              }}
+              onPointerCancel={() => {
+                boostPointerIdRef.current = null;
+                setMobileBoost(false);
+              }}
+              onLostPointerCapture={() => {
+                boostPointerIdRef.current = null;
+                setMobileBoost(false);
+              }}
+            >
+              <Flame size={20} strokeWidth={2.2} />
+              <span>BOOST</span>
+            </button>
+            <span className="cyber-joystick-label">HOLD SPEED UP</span>
+          </div>
+        </>
+      )}
+
+      {/* Portrait Mobile Orientation + Fullscreen Gate */}
+      {isMobile && isPortrait && !portraitDismissed && !selectedZone && cinemaPhase === 'NONE' && (
+        <div className="cyber-rotate-overlay" role="dialog" aria-modal="true" aria-label="Rotate device to landscape">
+          <div className="cyber-rotate-card">
+            <div className="cyber-rotate-icon" aria-hidden="true">
+              <Smartphone size={36} strokeWidth={1.6} />
+            </div>
+            <span className="cyber-rotate-eyebrow">FLIGHT DECK // MOBILE MODE</span>
+            <h2>ROTATE PHONE TO LANDSCAPE</h2>
+            <p>
+              Turn your phone sideways and enable fullscreen for the best ocean cockpit view, left flight stick, and right boost throttle.
+            </p>
+            <div className="cyber-rotate-actions">
+              <button
+                type="button"
+                className="cyber-btn active cyber-rotate-cta"
+                onClick={() => handleToggleFullscreen(true)}
+              >
+                <Maximize2 size={14} />
+                <span>FULLSCREEN + LANDSCAPE</span>
+              </button>
+              <button
+                type="button"
+                className="cyber-rotate-skip"
+                onClick={() => {
+                  soundRef.current?.unlock();
+                  setPortraitDismissed(true);
+                }}
+              >
+                Continue in portrait anyway
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

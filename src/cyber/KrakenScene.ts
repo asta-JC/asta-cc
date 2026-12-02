@@ -287,14 +287,30 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
   const LOOK_AHEAD = 2.8;
   const TARGET_Y = 0.65;
 
-  const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 1200);
+  const getCameraFov = (w: number, h: number) => {
+    const aspect = w / Math.max(h, 1);
+    if (aspect < 0.9) return 56;
+    if (aspect < 1.25) return 48;
+    return 42;
+  };
+
+  const computeRenderPixelRatio = (w: number, h: number, quality: GraphicsQuality) => {
+    const presetPr = QUALITY_PRESETS[quality].maxPixelRatio;
+    const devicePr = window.devicePixelRatio || 1;
+    if (!isMobile) return Math.min(devicePr, presetPr);
+    // Keep mobile framebuffer within 720p bounds (<= 1280x720) for crispness and smooth frame pacing
+    const capBy720p = Math.min(1280 / Math.max(w, 1), 720 / Math.max(h, 1));
+    return THREE.MathUtils.clamp(Math.min(devicePr, 1.25, capBy720p), 0.6, 1.25);
+  };
+
+  const camera = new THREE.PerspectiveCamera(getCameraFov(width, height), width / Math.max(height, 1), 0.1, 1200);
   camera.position.set(0, 4.29, -13.81);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: false,
     powerPreference: 'high-performance',
   });
-  const pixelRatio = Math.min(window.devicePixelRatio, QUALITY_PRESETS[currentQuality].maxPixelRatio);
+  const pixelRatio = computeRenderPixelRatio(width, height, currentQuality);
   renderer.setSize(width, height);
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = QUALITY_PRESETS[currentQuality].shadows;
@@ -309,9 +325,10 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
 
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(pixelRatio);
+  composer.setSize(width, height);
   composer.addPass(new RenderPass(scene, camera));
 
-  const reflCamera = new THREE.PerspectiveCamera(42, width / height, 0.1, 1200);
+  const reflCamera = new THREE.PerspectiveCamera(getCameraFov(width, height), width / Math.max(height, 1), 0.1, 1200);
   const shipReflTarget = new THREE.Vector3();
   const shipReflMatrix = new THREE.Matrix4();
   const tmpClearCol = new THREE.Color();
@@ -1943,11 +1960,17 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
   const onResize = () => {
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    camera.aspect = w / h;
+    const fov = getCameraFov(w, h);
+    const pr = computeRenderPixelRatio(w, h, currentQuality);
+    camera.fov = fov;
+    camera.aspect = w / Math.max(h, 1);
     camera.updateProjectionMatrix();
-    reflCamera.aspect = w / h;
+    reflCamera.fov = fov;
+    reflCamera.aspect = w / Math.max(h, 1);
     reflCamera.updateProjectionMatrix();
+    renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
+    composer.setPixelRatio(pr);
     composer.setSize(w, h);
     bloomPass.resolution.set(Math.floor(w * 0.5), Math.floor(h * 0.5));
   };
@@ -1972,10 +1995,12 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
       oceanStations.forEach((st) => st.setQuality(q));
       const nextReflSize = getReflSize(q);
       shipReflRT.setSize(nextReflSize, nextReflSize);
-      composer.setPixelRatio(Math.min(window.devicePixelRatio, p.maxPixelRatio));
-      bloomPass.enabled = p.bloom;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      const pr = computeRenderPixelRatio(w, h, q);
+      renderer.setPixelRatio(pr);
+      composer.setPixelRatio(pr);
+      bloomPass.enabled = p.bloom;
       bloomPass.resolution.set(Math.floor(w * p.bloomScale), Math.floor(h * p.bloomScale));
     },
     setCameraPreset: (presetKey) => {
