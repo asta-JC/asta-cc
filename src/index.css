@@ -84,3 +84,5 @@ h1,h2,h3{font-weight:450;letter-spacing:-.025em}
 .project-row-link:focus-visible::after{outline:2px solid var(--gold);outline-offset:5px}
 .timeline-project h3 a{transition:color .25s}
 .timeline-project:hover h3 a{color:var(--gold)}
+.world-toggle{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:6px;padding:4px 8px;font:10px 'JetBrains Mono',monospace;color:var(--gold)}
+.world-toggle:hover{border-color:var(--gold);transform:none}

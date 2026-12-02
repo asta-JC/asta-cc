@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Asta A logo</title><defs><linearGradient id="gold" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#ffcc45"/><stop offset="1" stop-color="#ff7021"/></linearGradient></defs><path d="M308.12 285.75L292.47 188.37L232.71 285.75ZM281.22 387.00L283.86 375.40Q289.31 374.87 296.61 373.90Q303.90 372.94 307.94 371.71Q313.39 369.95 316.12 368.02Q318.84 366.08 318.84 362.04Q318.84 360.63 316.73 344.81Q314.62 328.99 310.76 300.34L223.22 300.34Q217.42 309.48 210.91 321.52Q204.41 333.56 200.89 339.89Q197.73 345.52 194.83 352.46Q191.93 359.40 191.93 361.69Q191.93 367.49 201.24 371.00Q210.56 374.52 224.62 375.40L221.99 387.00L126.19 387.00L128.82 375.40Q133.39 375.05 140.69 373.38Q147.98 371.71 152.90 368.89Q159.06 365.38 164.77 360.19Q170.48 355.01 176.99 344.64Q207.40 296.47 243.70 237.41Q279.99 178.35 307.59 134.05L321.65 134.05L354.88 350.09Q355.93 356.59 358.39 361.07Q360.85 365.55 365.78 369.42Q369.29 371.88 375.27 373.55Q381.24 375.22 385.81 375.40L383.18 387.00Z" fill="url(#gold)"/><path d="M105 402 C61 434 89 462 149 433 C240 391 349 381 417 405 C451 418 441 434 415 425" fill="none" stroke="#ffb840" stroke-width="6" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <title>Kraken-09 Pixel Interceptor</title>
+  <rect x="7" y="1" width="2" height="2" fill="#ff0033" />
+  <rect x="7" y="3" width="2" height="2" fill="#3e4661" />
+  <rect x="6" y="4" width="1" height="2" fill="#ff0033" />
+  <rect x="9" y="4" width="1" height="2" fill="#ff0033" />
+  <rect x="6" y="5" width="4" height="3" fill="#2c3246" />
+  <rect x="7" y="6" width="2" height="3" fill="#ff3355" />
+  <rect x="5" y="7" width="1" height="3" fill="#ff0033" />
+  <rect x="10" y="7" width="1" height="3" fill="#ff0033" />
+  <rect x="5" y="8" width="6" height="3" fill="#232838" />
+  <rect x="7" y="9" width="2" height="2" fill="#ff8877" />
+  <rect x="3" y="10" width="2" height="2" fill="#ff0033" />
+  <rect x="11" y="10" width="2" height="2" fill="#ff0033" />
+  <rect x="4" y="11" width="8" height="3" fill="#2c3246" />
+  <rect x="1" y="12" width="3" height="2" fill="#ff0033" />
+  <rect x="12" y="12" width="3" height="2" fill="#ff0033" />
+  <rect x="2" y="13" width="12" height="2" fill="#1b1f2c" />
+  <rect x="6" y="12" width="4" height="2" fill="#751029" />
+</svg>

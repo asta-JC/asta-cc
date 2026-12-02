@@ -1,9 +1,10 @@
 import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
-import { Github, Mail, Send, Sun, Moon, ArrowUpRight, Cherry, Film, CircleHelp, ArrowLeft } from 'lucide-react';
+import { Github, Mail, Send, Sun, Moon, ArrowUpRight, Cherry, Film, CircleHelp, ArrowLeft, Box } from 'lucide-react';
 import { useContent, ContentProvider, safeUrl } from './cms/content';
 import { NoteList, Blog, Article, ContactCards } from './cms/PublicContent';
 const Admin = lazy(() => import('./cms/Admin'));
+const CyberWorld = lazy(() => import('./cyber/CyberWorld'));
 
 function Socials() { const {settings:me}=useContent(); return <div className="socials"><a href={safeUrl(me.github)} aria-label="GitHub"><Github /></a><a href={safeUrl(me.telegram)} aria-label="Telegram"><Send /></a><a href={`mailto:${me.email}`} aria-label="Email"><Mail /></a></div>; }
 function SectionTitle({ children }: {children: React.ReactNode}) { return <h2 className="section-title">{children}<span /></h2>; }
@@ -148,7 +149,10 @@ function PortfolioApp() {
  const adminHost=location.hostname==='admin.asta-cc.tech';
  const requestedPath=route.split('?')[0].replace(/\/$/,'')||'/';
  const path=adminHost&&requestedPath==='/'?'/admin':requestedPath;const page=path==='/about'?'about':path.startsWith('/blog')?'blog':path==='/admin'?'admin':'home';
- const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('asta-theme-v1')||'dark'}catch{return 'dark'}});
+ const [theme,setTheme]=useState<'dark'|'light'>(()=>{try{return localStorage.getItem('asta-theme-v1')==='light'?'light':'dark'}catch{return 'dark'}});
+ const [classicMode, setClassicMode] = useState(() =>
+   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+ );
  const themeAnimating = useRef(false);
  const toggleTheme = (event: React.MouseEvent<HTMLButtonElement>) => {
    if (themeAnimating.current) return;
@@ -188,7 +192,18 @@ function PortfolioApp() {
  useEffect(()=>{document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;try{localStorage.setItem('asta-theme-v1',theme)}catch{}},[theme]);
  useEffect(()=>{document.documentElement.style.setProperty('--gold',theme==='dark'?me.accentDark:me.accentLight)},[theme,me.accentDark,me.accentLight]);
  useEffect(()=>{document.title=`${page==='home'?me.name:page==='about'?'About':page==='admin'?'Admin':'Blog'} — Asta portfolio`;},[page]);
- return <><a className="skip" href="#main">Skip to content</a><header className="site-header"><nav className="nav-wrap" aria-label="Main navigation"><a className="wordmark" href={adminHost?'https://www.asta-cc.tech/':'/'}>{me.brand}</a><div className="nav-links">{['home','blog','about'].map(p=><a key={p} href={`${adminHost?'https://www.asta-cc.tech':''}${p==='home'?'/':`/${p}/`}`} aria-current={page===p?'page':undefined}>{p}</a>)}<button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme==='dark'?'light':'dark'} theme`}>{theme==='dark'?<Moon size={21}/>:<Sun size={21}/>}</button></div></nav></header><main id="main" key={route} tabIndex={-1} className="container page-enter">{path==='/admin'?<Suspense fallback={<p>Loading studio…</p>}><Admin/></Suspense>:path==='/'?<Home/>:path==='/about'?<About/>:path==='/blog'?<Blog/>:path.startsWith('/blog/')?<Article slug={path.split('/')[2]}/>:<div className="reading"><h1>Page not found</h1><a href="/">Back home →</a></div>}</main><footer className="site-footer"><Socials/><p>© {new Date().getFullYear()} {me.name}<span> · Asta portfolio · {me.footerText}</span></p><a className="back-top" href="#" onClick={(event) => {
+ if (path === '/' && !classicMode) {
+   return (
+     <Suspense fallback={<div style={{ position: 'fixed', inset: 0, background: '#03040a' }} />}>
+       <CyberWorld
+         theme={theme}
+         onToggleTheme={toggleTheme}
+         onSwitchClassic={() => setClassicMode(true)}
+       />
+     </Suspense>
+   );
+ }
+ return <><a className="skip" href="#main">Skip to content</a><header className="site-header"><nav className="nav-wrap" aria-label="Main navigation"><a className="wordmark" href={adminHost?'https://www.asta-cc.tech/':'/'}>{me.brand}</a><div className="nav-links">{['home','blog','about'].map(p=><a key={p} href={`${adminHost?'https://www.asta-cc.tech':''}${p==='home'?'/':`/${p}/`}`} aria-current={page===p?'page':undefined}>{p}</a>)}{path==='/'&&<button type="button" className="theme-toggle world-toggle" onClick={()=>setClassicMode(false)} title="Enter 3D Cyber-Arena" aria-label="Enter 3D Cyber-Arena"><Box size={16}/><span>3D</span></button>}<button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme==='dark'?'light':'dark'} theme`}>{theme==='dark'?<Moon size={21}/>:<Sun size={21}/>}</button></div></nav></header><main id="main" key={route} tabIndex={-1} className="container page-enter">{path==='/admin'?<Suspense fallback={<p>Loading studio…</p>}><Admin/></Suspense>:path==='/'?<Home/>:path==='/about'?<About/>:path==='/blog'?<Blog/>:path.startsWith('/blog/')?<Article slug={path.split('/')[2]}/>:<div className="reading"><h1>Page not found</h1><a href="/">Back home →</a></div>}</main><footer className="site-footer"><Socials/><p>© {new Date().getFullYear()} {me.name}<span> · Asta portfolio · {me.footerText}</span></p><a className="back-top" href="#" onClick={(event) => {
    event.preventDefault();
    window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' as ScrollBehavior : 'smooth' });
  }}>back to top ↑</a></footer></>;
