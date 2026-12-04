@@ -122,16 +122,16 @@ const ASSET_PATHS: Record<AssetKey, string> = {
 };
 
 const MUSIC_URL = '/audio/ambient-music.m4a';
-const MUSIC_HEADROOM = 0.68;
+const MUSIC_HEADROOM = 0.36;
 
-const STORAGE_KEY = 'krk_audio_volumes_v1';
+const STORAGE_KEY = 'krk_audio_volumes_v2';
 
 const DEFAULT_VOLUMES: AudioVolumes = {
-  master: 0.85,
-  music: 0.35,
-  engine: 0.88,
-  environment: 0.78,
-  interface: 0.75,
+  master: 0.88,
+  music: 0.14,
+  engine: 0.92,
+  environment: 0.82,
+  interface: 0.84,
 };
 
 function clamp01(v: number): number {

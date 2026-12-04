@@ -71,6 +71,7 @@ export interface ShipWaterInput {
   engineGlow: number;
   shipReflMap?: THREE.Texture | null;
   shipReflMatrix?: THREE.Matrix4;
+  usePlanarRefl?: number;
   stationActive?: number;
   stationCenter?: THREE.Vector2;
   stationDockCenter?: THREE.Vector2;
@@ -554,6 +555,7 @@ export function createOceanEnvironment(
       uEngineGlow: { value: 1.0 },
       uShipReflMap: { value: fallbackReflTex },
       uReflMatrix: { value: new THREE.Matrix4() },
+      uUsePlanarRefl: { value: 1.0 },
       uWaterLevel: { value: WATER_LEVEL },
       uWakeTrail: { value: wakeTrail },
       uStationActive: { value: 0.0 },
@@ -710,6 +712,7 @@ export function createOceanEnvironment(
       uniform vec3 uEngineR;
       uniform float uEngineGlow;
       uniform sampler2D uShipReflMap;
+      uniform float uUsePlanarRefl;
       uniform vec4 uWakeTrail[24];
       uniform float uStationActive;
       uniform vec2 uStationCenter;
@@ -1098,7 +1101,7 @@ export function createOceanEnvironment(
         float monolithReflMask = uMonolithActive * (1.0 - smoothstep(45.0, 120.0, dMono));
         float reflDistFade = max(max(shipReflMask, stationReflMask), monolithReflMask);
 
-        if (reflDistFade > 0.005 && vReflCoord.w > 0.001) {
+        if (uUsePlanarRefl > 0.5 && reflDistFade > 0.005 && vReflCoord.w > 0.001) {
           vec2 reflUv = (vReflCoord.xy / vReflCoord.w) * 0.5 + 0.5;
           vec2 waveDistort = N.xz * (0.044 + 0.035 * (1.0 - cosTheta));
           float blurR = 0.0032 + turbRough * 0.014 + length(N.xz) * 0.012;
@@ -1241,6 +1244,7 @@ export function createOceanEnvironment(
       if (ship.shipReflMatrix) {
         waterMat.uniforms.uReflMatrix.value.copy(ship.shipReflMatrix);
       }
+      waterMat.uniforms.uUsePlanarRefl.value = ship.usePlanarRefl ?? 1.0;
 
       const stActive = ship.stationActive ?? 0;
       waterMat.uniforms.uStationActive.value = stActive;

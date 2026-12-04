@@ -303,12 +303,14 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     return THREE.MathUtils.clamp(Math.min(devicePr, 1.25, capBy720p), 0.6, 1.25);
   };
 
-  const camera = new THREE.PerspectiveCamera(getCameraFov(width, height), width / Math.max(height, 1), 0.1, 1200);
+  let baseCameraFov = getCameraFov(width, height);
+  const camera = new THREE.PerspectiveCamera(baseCameraFov, width / Math.max(height, 1), 0.1, 1200);
   camera.position.set(0, 4.29, -13.81);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: false,
     powerPreference: 'high-performance',
+    precision: 'highp',
   });
   const pixelRatio = computeRenderPixelRatio(width, height, currentQuality);
   renderer.setSize(width, height);
@@ -351,6 +353,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
   composer.addPass(new OutputPass());
 
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enabled = !isMobile;
   controls.enableDamping = true;
   controls.enableZoom = false;
   controls.enablePan = false;
@@ -1057,6 +1060,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     e.preventDefault();
   };
   const onPointerDown = (e: PointerEvent) => {
+    if (isMobile || e.pointerType === 'touch') return;
     isPointerDragging = true;
     downPos = { x: e.clientX, y: e.clientY };
   };
@@ -1065,6 +1069,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
   };
   const onPointerUp = (e: PointerEvent) => {
     isPointerDragging = false;
+    if (isMobile || e.pointerType === 'touch') return;
     if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) return;
 
     // Right-click toggles browser mouse lock for free 360 look-around; modals open strictly with [E]
@@ -1077,7 +1082,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     }
   };
   const onLockedMouseMove = (e: MouseEvent) => {
-    if (document.pointerLockElement !== renderer.domElement) return;
+    if (isMobile || document.pointerLockElement !== renderer.domElement) return;
     tmpLockOffset.copy(camera.position).sub(controls.target);
     tmpLockSpherical.setFromVector3(tmpLockOffset);
     tmpLockSpherical.theta -= e.movementX * 0.0032;
@@ -1131,7 +1136,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
   let smoothGroundLift = 0;
   let boostPitchSurge = 0;
   let prevBoostActiveFlag = false;
-  let prevCamFov = 42;
+  let prevCamFov = baseCameraFov;
   let stoppedTimer = 0;
   let activeZoneId: string | null = null;
   let wasOuterZone = false;
@@ -1466,14 +1471,21 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
       controls.target.z += actualDz;
     }
 
-    // When moving forward (W) without active mouse drag or pointer lock, smoothly arc POV behind/above plane
-    if (input.forward > 0.05 && !isPointerDragging && document.pointerLockElement !== renderer.domElement) {
+    // When moving forward (or continuously in mobile flight mode), smoothly arc POV behind Kraken-09
+    const shouldChaseFollow = isMobile
+      ? !cinematicEntryActive
+      : input.forward > 0.05 && !isPointerDragging && document.pointerLockElement !== renderer.domElement;
+
+    if (shouldChaseFollow) {
+      const turnLead = isMobile ? smoothedTurn * 0.72 : 0;
+      const rightX = Math.cos(craft.yaw);
+      const rightZ = -Math.sin(craft.yaw);
       tmpChaseTarget.set(
-        craft.x + Math.sin(craft.yaw) * LOOK_AHEAD,
+        craft.x + Math.sin(craft.yaw) * LOOK_AHEAD + rightX * turnLead,
         TARGET_Y,
-        craft.z + Math.cos(craft.yaw) * LOOK_AHEAD
+        craft.z + Math.cos(craft.yaw) * LOOK_AHEAD + rightZ * turnLead
       );
-      controls.target.lerp(tmpChaseTarget, Math.min(1, delta * 5.0));
+      controls.target.lerp(tmpChaseTarget, Math.min(1, delta * (isMobile ? 5.6 : 5.0)));
 
       tmpCamOffset.copy(camera.position).sub(controls.target);
       tmpCamSpherical.setFromVector3(tmpCamOffset);
@@ -1482,7 +1494,8 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
         Math.sin(targetTheta - tmpCamSpherical.theta),
         Math.cos(targetTheta - tmpCamSpherical.theta)
       );
-      const sLerp = Math.min(1, delta * 4.5);
+      const chaseRate = isMobile ? (input.forward > 0.05 ? 4.8 : 3.2) : 4.5;
+      const sLerp = Math.min(1, delta * chaseRate);
       const targetChaseDist = CHASE_DISTANCE + smoothBoost * 1.45;
       tmpCamSpherical.theta += dTheta * sLerp;
       tmpCamSpherical.phi = THREE.MathUtils.lerp(tmpCamSpherical.phi, CHASE_PHI, sLerp);
@@ -1500,7 +1513,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     prevBoostActiveFlag = boostActive;
     boostPitchSurge *= Math.exp(-delta * 3.8);
 
-    const targetFov = 42 + smoothBoost * 3.8 + THREE.MathUtils.clamp((craft.speed - 12) / 14, 0, 1) * 0.9;
+    const targetFov = baseCameraFov + smoothBoost * 3.8 + THREE.MathUtils.clamp((craft.speed - 12) / 14, 0, 1) * 0.9;
     if (Math.abs(camera.fov - targetFov) > 0.015) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, delta * 5.2));
       if (Math.abs(camera.fov - prevCamFov) > 0.015) {
@@ -1673,7 +1686,11 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
         state.targetLookAt = null;
       }
     }
-    controls.update();
+    if (!isMobile) {
+      controls.update();
+    } else {
+      camera.lookAt(controls.target);
+    }
 
     let closestStationWater: ReturnType<OceanStation['getWaterLightData']> = null;
     let closestStationDistSq = Infinity;
@@ -1738,7 +1755,11 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
           tmpCinemaLook.set(hc.thresholdLookAt.x, hc.thresholdLookAt.y, hc.thresholdLookAt.z);
           camera.position.lerp(tmpCinemaCamPos, Math.min(1, delta * 3.0));
           controls.target.lerp(tmpCinemaLook, Math.min(1, delta * 3.4));
-          controls.update();
+          if (!isMobile) {
+            controls.update();
+          } else {
+            camera.lookAt(controls.target);
+          }
 
           if (hc.readyForBlackout && !cinematicBlackoutDispatched) {
             cinematicBlackoutDispatched = true;
@@ -1770,7 +1791,9 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
       }
     }
 
-    renderShipReflection();
+    if (!isMobile) {
+      renderShipReflection();
+    }
 
     if (closestStationWater) {
       tmpStationCenter.set(closestStationWater.centerX, closestStationWater.centerZ);
@@ -1802,6 +1825,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
       engineGlow: thrustShaderVal,
       shipReflMap: shipReflRT.texture,
       shipReflMatrix,
+      usePlanarRefl: isMobile ? 0 : 1,
       stationActive: closestStationWater ? 1 : 0,
       stationCenter: closestStationWater ? tmpStationCenter : undefined,
       stationDockCenter: closestStationWater ? tmpStationDockCenter : undefined,
@@ -1961,6 +1985,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
     const fov = getCameraFov(w, h);
+    baseCameraFov = fov;
     const pr = computeRenderPixelRatio(w, h, currentQuality);
     camera.fov = fov;
     camera.aspect = w / Math.max(h, 1);
@@ -1975,6 +2000,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     bloomPass.resolution.set(Math.floor(w * 0.5), Math.floor(h * 0.5));
   };
   window.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
 
   return {
     setOverdrive: (v) => { state.overdrive = v; },
@@ -2052,7 +2078,11 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
         const backZ = -Math.cos(spawnYaw);
         camera.position.set(centerX + backX * CHASE_DISTANCE, 4.3, centerZ + backZ * CHASE_DISTANCE);
         controls.target.set(centerX - backX * LOOK_AHEAD, TARGET_Y, centerZ - backZ * LOOK_AHEAD);
-        controls.update();
+        if (!isMobile) {
+          controls.update();
+        } else {
+          camera.lookAt(controls.target);
+        }
       }
       cinematicEntryActive = false;
       cinematicBlackoutDispatched = false;
@@ -2063,6 +2093,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     dispose: () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
