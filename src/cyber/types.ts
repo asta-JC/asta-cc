@@ -25,3 +25,63 @@ export interface CraftState {
   yaw: number;
   speed: number;
 }
+
+export interface PilotIdentity {
+  id: string;
+  username: string;
+  number: number;
+  color: string;
+  joinedAt: number;
+  isLocal?: boolean;
+}
+
+export interface FlightPacket {
+  id: string;
+  u: string;
+  c: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  rx: number;
+  rz: number;
+  spd: number;
+  bst: 0 | 1;
+  tilt: number;
+  ty0: number;
+  ty1: number;
+  t: number;
+}
+
+export type LocalFlightSnapshot = Omit<FlightPacket, 'id' | 'u' | 'c' | 't'>;
+
+export interface MultiplayerHudState {
+  connected: boolean;
+  onlineCount: number;
+  localPilot: PilotIdentity;
+  pilots: PilotIdentity[];
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  username: string;
+  color: string;
+  text: string;
+  ts: number;
+  isLocal?: boolean;
+}
+
+export interface RtcSignalPayload {
+  from: string;
+  to: string;
+  kind: 'offer' | 'answer' | 'ice' | 'voice-ready';
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+}
+
+export interface VoiceStatusPayload {
+  id: string;
+  micOn: boolean;
+  speaking: boolean;
+}

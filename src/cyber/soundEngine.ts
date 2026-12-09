@@ -19,6 +19,7 @@ export interface AudioVolumes {
   engine: number;
   environment: number;
   interface: number;
+  voice: number;
 }
 
 export type AudioBusKey = keyof AudioVolumes;
@@ -124,14 +125,15 @@ const ASSET_PATHS: Record<AssetKey, string> = {
 const MUSIC_URL = '/audio/ambient-music.m4a';
 const MUSIC_HEADROOM = 0.36;
 
-const STORAGE_KEY = 'krk_audio_volumes_v2';
+const STORAGE_KEY = 'krk_audio_volumes_v3';
 
 const DEFAULT_VOLUMES: AudioVolumes = {
-  master: 0.88,
-  music: 0.14,
-  engine: 0.92,
-  environment: 0.82,
-  interface: 0.84,
+  master: 0.50,
+  music: 0.80,
+  engine: 0.10,
+  environment: 0.70,
+  interface: 0.70,
+  voice: 0.90,
 };
 
 function clamp01(v: number): number {
@@ -150,6 +152,7 @@ function loadSavedVolumes(): AudioVolumes {
       engine: clamp01(parsed.engine ?? DEFAULT_VOLUMES.engine),
       environment: clamp01(parsed.environment ?? DEFAULT_VOLUMES.environment),
       interface: clamp01(parsed.interface ?? DEFAULT_VOLUMES.interface),
+      voice: clamp01(parsed.voice ?? DEFAULT_VOLUMES.voice),
     };
   } catch {
     return { ...DEFAULT_VOLUMES };

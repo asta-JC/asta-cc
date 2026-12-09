@@ -69,6 +69,7 @@ export interface ShipWaterInput {
   engineLWorld: THREE.Vector3;
   engineRWorld: THREE.Vector3;
   engineGlow: number;
+  engineColor?: THREE.Color;
   shipReflMap?: THREE.Texture | null;
   shipReflMatrix?: THREE.Matrix4;
   usePlanarRefl?: number;
@@ -553,6 +554,7 @@ export function createOceanEnvironment(
       uEngineL: { value: new THREE.Vector3(0.65, 0, -2.5) },
       uEngineR: { value: new THREE.Vector3(-0.65, 0, -2.5) },
       uEngineGlow: { value: 1.0 },
+      uEngineColor: { value: new THREE.Color(0xff1e38) },
       uShipReflMap: { value: fallbackReflTex },
       uReflMatrix: { value: new THREE.Matrix4() },
       uUsePlanarRefl: { value: 1.0 },
@@ -711,6 +713,7 @@ export function createOceanEnvironment(
       uniform vec3 uEngineL;
       uniform vec3 uEngineR;
       uniform float uEngineGlow;
+      uniform vec3 uEngineColor;
       uniform sampler2D uShipReflMap;
       uniform float uUsePlanarRefl;
       uniform vec4 uWakeTrail[24];
@@ -1131,7 +1134,7 @@ export function createOceanEnvironment(
         float engSpecL = pow(max(dot(R, dirEngL), 0.0), 18.0) * exp(-dEngL * 0.16);
         float engSpecR = pow(max(dot(R, dirEngR), 0.0), 18.0) * exp(-dEngR * 0.16);
         float engBounce = (exp(-dEngL * 0.35) + exp(-dEngR * 0.35)) * 0.18;
-        vec3 engCol = vec3(1.0, 0.12, 0.22);
+        vec3 engCol = uEngineColor;
         col += engCol * (engSpecL * 0.62 + engSpecR * 0.62 + engBounce * (1.0 + uShipBoost * 0.4)) * uEngineGlow * hAtten;
 
         // Restrained physical cyan & magenta wave glints from station lighting fixtures
@@ -1238,6 +1241,9 @@ export function createOceanEnvironment(
       waterMat.uniforms.uEngineL.value.copy(ship.engineLWorld);
       waterMat.uniforms.uEngineR.value.copy(ship.engineRWorld);
       waterMat.uniforms.uEngineGlow.value = ship.engineGlow;
+      if (ship.engineColor) {
+        waterMat.uniforms.uEngineColor.value.copy(ship.engineColor);
+      }
       if (ship.shipReflMap) {
         waterMat.uniforms.uShipReflMap.value = ship.shipReflMap;
       }

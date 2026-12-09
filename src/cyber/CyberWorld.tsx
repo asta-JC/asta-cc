@@ -7,6 +7,9 @@ import {
   Github,
   Mail,
   Maximize2,
+  MessageSquare,
+  Mic,
+  MicOff,
   Minimize2,
   Send,
   Smartphone,
@@ -22,8 +25,15 @@ import {
   type AudioVolumes,
   type SoundEngine,
 } from './soundEngine';
+import {
+  createMultiplayerClient,
+  formatGuestUsername,
+  getPilotAccentColor,
+  type MultiplayerClient,
+} from './multiplayer';
+import { createVoiceChatManager, type VoiceChatManager } from './voiceChat';
 import { buildWorldZones } from './worldLayout';
-import type { ControlInput, CraftState, WorldZone } from './types';
+import type { ChatMessage, ControlInput, CraftState, MultiplayerHudState, WorldZone } from './types';
 import './cyber.css';
 
 interface CyberWorldProps {
@@ -95,12 +105,45 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const [loaderFading, setLoaderFading] = useState(false);
   const [loaderMounted, setLoaderMounted] = useState(true);
   const [audioOpen, setAudioOpen] = useState(false);
+  const [pilotsOpen, setPilotsOpen] = useState(false);
+  const [multiplayer, setMultiplayer] = useState<MultiplayerHudState>(() => ({
+    connected: false,
+    onlineCount: 1,
+    localPilot: {
+      id: 'local',
+      number: 1,
+      username: formatGuestUsername(1),
+      color: getPilotAccentColor(1),
+      joinedAt: 0,
+      isLocal: true,
+    },
+    pilots: [],
+  }));
+  const multiplayerRef = useRef<MultiplayerClient | null>(null);
+  const voiceRef = useRef<VoiceChatManager | null>(null);
+  const [micOn, setMicOn] = useState(false);
+  const micOnRef = useRef(false);
+  const pttActiveRef = useRef(false);
+  const [localSpeaking, setLocalSpeaking] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [speakingMap, setSpeakingMap] = useState<Record<string, boolean>>({});
+  const [micOnMap, setMicOnMap] = useState<Record<string, boolean>>({});
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  const [chatDraft, setChatDraft] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [toastIds, setToastIds] = useState<string[]>([]);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatFeedRef = useRef<HTMLDivElement>(null);
+  const toastTimersRef = useRef<number[]>([]);
   const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>({
-    master: 0.88,
-    music: 0.14,
-    engine: 0.92,
-    environment: 0.82,
-    interface: 0.84,
+    master: 0.50,
+    music: 0.80,
+    engine: 0.10,
+    environment: 0.70,
+    interface: 0.70,
+    voice: 0.90,
   });
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [cinemaPhase, setCinemaPhase] = useState<CinemaTransitionPhase>('NONE');
@@ -108,11 +151,12 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const cinemaTimerRef = useRef<number>(0);
   const audioPanelRef = useRef<HTMLDivElement>(null);
   const prevBusLevelsRef = useRef<AudioVolumes>({
-    master: 0.88,
-    music: 0.14,
-    engine: 0.92,
-    environment: 0.82,
-    interface: 0.84,
+    master: 0.50,
+    music: 0.80,
+    engine: 0.10,
+    environment: 0.70,
+    interface: 0.70,
+    voice: 0.90,
   });
 
   const activeZone = zones.find((z) => z.id === activeZoneId) || null;
@@ -121,6 +165,23 @@ export default function CyberWorld(_props: CyberWorldProps) {
   useEffect(() => {
     if (activeZone) setPromptZone(activeZone);
   }, [activeZone]);
+
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen && chatFeedRef.current) {
+      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight;
+    }
+  }, [chatOpen, messages]);
+
+  useEffect(() => {
+    voiceRef.current?.setOutputVolume(audioVolumes.master * audioVolumes.voice);
+  }, [audioVolumes.master, audioVolumes.voice]);
+
+  useEffect(() => {
+    if (!voiceError) return;
+    const id = window.setTimeout(() => setVoiceError(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [voiceError]);
 
   useEffect(() => {
     const onResize = () => {
@@ -148,14 +209,18 @@ export default function CyberWorld(_props: CyberWorldProps) {
   }, []);
 
   useEffect(() => {
-    if (!audioOpen) return;
+    if (!audioOpen && !pilotsOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (audioPanelRef.current && !audioPanelRef.current.contains(e.target as Node)) {
         setAudioOpen(false);
+        setPilotsOpen(false);
       }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') setAudioOpen(false);
+      if (e.code === 'Escape') {
+        setAudioOpen(false);
+        setPilotsOpen(false);
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onEsc);
@@ -163,7 +228,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onEsc);
     };
-  }, [audioOpen]);
+  }, [audioOpen, pilotsOpen]);
 
   // Mount Three.js KrakenScene once (never tear down & restart when async CMS zones arrive)
   const initialZonesRef = useRef(zones);
@@ -195,6 +260,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
         cinemaPhaseRef.current = 'DOOR_CLOSING_WAIT';
         setCinemaPhase('DOOR_CLOSING_WAIT');
         setAudioOpen(false);
+        setPilotsOpen(false);
         keysRef.current.clear();
         joyOriginRef.current = null;
         joyStickVecRef.current = { forward: 0, turn: 0 };
@@ -219,11 +285,94 @@ export default function CyberWorld(_props: CyberWorldProps) {
           setCinemaPhase('POPUP');
         }, 1350);
       },
+      onLocalFlightUpdate: (snapshot) => {
+        multiplayerRef.current?.publishFlight(snapshot);
+      },
       onReady: () => setSceneReady(true),
     });
     sceneRef.current = handle;
+
+    let mp: MultiplayerClient | null = null;
+    const voice = createVoiceChatManager({
+      sendSignal: (signal) => {
+        mp?.sendRtcSignal(signal);
+      },
+      onLocalStateChange: ({ micOn: nextMic, speaking, error }) => {
+        micOnRef.current = nextMic;
+        setMicOn(nextMic);
+        setLocalSpeaking(speaking);
+        if (error) setVoiceError(error);
+        mp?.sendVoiceState(nextMic, speaking);
+      },
+      onRemoteSpeakingChange: (peerId, speaking) => {
+        setSpeakingMap((prev) => (prev[peerId] === speaking ? prev : { ...prev, [peerId]: speaking }));
+        handle.setRemotePilotSpeaking(peerId, speaking);
+      },
+    });
+    const initVols = sound.getVolumes();
+    voice.setOutputVolume(initVols.master * initVols.voice);
+    voiceRef.current = voice;
+
+    mp = createMultiplayerClient({
+      onRosterChange: (hud) => {
+        setMultiplayer(hud);
+        voice.setLocalId(hud.localPilot.id);
+        voice.syncPeers(hud.pilots.map((p) => p.id));
+      },
+      onLocalPilotAssigned: (pilot) => {
+        handle.applyPilotIdentity(pilot.number, pilot.color);
+      },
+      onRemoteFlight: (packet) => {
+        handle.pushRemoteFlight(packet);
+      },
+      onRemoteLeave: (id) => {
+        handle.removeRemotePilot(id);
+        setSpeakingMap((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setMicOnMap((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      },
+      onChatMessage: (msg) => {
+        setMessages((prev) => [...prev.slice(-49), msg]);
+        if (!msg.isLocal) {
+          sound.playUiHover();
+          if (!chatOpenRef.current) {
+            setUnreadCount((c) => Math.min(99, c + 1));
+            setToastIds((prev) => [...prev.slice(-2), msg.id]);
+            const timerId = window.setTimeout(() => {
+              setToastIds((prev) => prev.filter((id) => id !== msg.id));
+            }, 6500);
+            toastTimersRef.current.push(timerId);
+          }
+        }
+      },
+      onRtcSignal: (signal) => {
+        voice.handleSignal(signal);
+      },
+      onVoiceState: ({ id, micOn: remoteMic, speaking }) => {
+        setMicOnMap((prev) => (prev[id] === remoteMic ? prev : { ...prev, [id]: remoteMic }));
+        setSpeakingMap((prev) => (prev[id] === speaking ? prev : { ...prev, [id]: speaking }));
+        handle.setRemotePilotSpeaking(id, speaking);
+      },
+    });
+    multiplayerRef.current = mp;
+
     return () => {
       window.clearTimeout(cinemaTimerRef.current);
+      toastTimersRef.current.forEach((tid) => window.clearTimeout(tid));
+      toastTimersRef.current = [];
+      voice.dispose();
+      voiceRef.current = null;
+      mp?.dispose();
+      multiplayerRef.current = null;
       unsubAudio();
       handle.dispose();
       sound.dispose();
@@ -372,6 +521,25 @@ export default function CyberWorld(_props: CyberWorldProps) {
         return;
       }
       if (cinemaPhaseRef.current !== 'NONE') return;
+      if (e.code === 'KeyT' && !e.repeat && !selectedZone) {
+        e.preventDefault();
+        keysRef.current.clear();
+        sync();
+        setChatOpen(true);
+        setUnreadCount(0);
+        setToastIds([]);
+        requestAnimationFrame(() => chatInputRef.current?.focus());
+        return;
+      }
+      if (e.code === 'KeyV' && !e.repeat && !selectedZone) {
+        soundRef.current?.unlock();
+        voiceRef.current?.unlockPlayback();
+        if (!micOnRef.current) {
+          pttActiveRef.current = true;
+          void voiceRef.current?.setMicActive(true);
+        }
+        return;
+      }
       if ((e.code === 'Escape' || (e.code === 'KeyE' && !e.repeat)) && selectedZone) {
         setSelectedZone(null);
         return;
@@ -384,6 +552,10 @@ export default function CyberWorld(_props: CyberWorldProps) {
       sync();
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'KeyV' && pttActiveRef.current) {
+        pttActiveRef.current = false;
+        void voiceRef.current?.setMicActive(false);
+      }
       keysRef.current.delete(e.code);
       sync();
     };
@@ -493,6 +665,10 @@ export default function CyberWorld(_props: CyberWorldProps) {
       boostBtnRef.current?.classList.remove('is-active');
       brakeBtnRef.current?.classList.remove('is-active');
       inputRef.current = { forward: 0, turn: 0, boost: false };
+      if (pttActiveRef.current) {
+        pttActiveRef.current = false;
+        void voiceRef.current?.setMicActive(false);
+      }
     };
     const onVisibility = () => {
       if (document.hidden) releaseAllInputs();
@@ -565,8 +741,35 @@ export default function CyberWorld(_props: CyberWorldProps) {
     { key: 'engine', label: 'Engine' },
     { key: 'environment', label: 'Ocean & Wind' },
     { key: 'interface', label: 'Interface' },
+    { key: 'voice', label: 'Voice Chat' },
   ];
   const isMasterMuted = audioVolumes.master <= 0.01;
+
+  const handleToggleMic = () => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    voiceRef.current?.unlockPlayback();
+    pttActiveRef.current = false;
+    void voiceRef.current?.toggleMic();
+  };
+
+  const handleSendChat = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const sent = multiplayerRef.current?.sendChat(chatDraft);
+    if (sent) {
+      soundRef.current?.playUiClick();
+      setChatDraft('');
+    }
+  };
+
+  const formatChatTime = (ts: number) => {
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
+  const toastMessages = !chatOpen
+    ? messages.filter((m) => toastIds.includes(m.id)).slice(-3)
+    : [];
 
   return (
     <div className={`cyber-world${cinemaPhase !== 'NONE' ? ' is-cinema-transition' : ''}`}>
@@ -620,10 +823,51 @@ export default function CyberWorld(_props: CyberWorldProps) {
             <div className="brand-sub">
               {settings.keywords.replace(/open\s*source/gi, 'Software Developer')}
             </div>
+            <div className="cyber-pilot-tag" aria-label={`Assigned callsign ${multiplayer.localPilot.username}`}>
+              <span
+                className="cyber-pilot-swatch"
+                style={{
+                  backgroundColor: multiplayer.localPilot.color,
+                  boxShadow: `0 0 8px ${multiplayer.localPilot.color}`,
+                }}
+                aria-hidden="true"
+              />
+              <span>PILOT // {multiplayer.localPilot.username.toUpperCase()}</span>
+            </div>
           </div>
 
           <div className="hud-top-right" ref={audioPanelRef}>
             <div className="hud-nav-row">
+              <button
+                type="button"
+                className={`cyber-btn cyber-mic-btn${micOn ? ' live' : ''}${localSpeaking ? ' speaking' : ''}`}
+                aria-pressed={micOn}
+                aria-label={micOn ? 'Mute microphone' : 'Enable voice chat microphone'}
+                title={isMobile ? 'Toggle Voice Mic' : 'Toggle Mic (or hold V to talk)'}
+                onMouseEnter={() => soundRef.current?.playUiHover()}
+                onClick={handleToggleMic}
+              >
+                {micOn ? <Mic size={13} /> : <MicOff size={13} />}
+                <span>{micOn ? (localSpeaking ? 'TALKING' : 'MIC ON') : 'MIC'}</span>
+              </button>
+              <button
+                type="button"
+                className={`cyber-btn cyber-online-pill${pilotsOpen ? ' active' : ''}`}
+                aria-expanded={pilotsOpen}
+                aria-label={`${multiplayer.onlineCount} pilots online`}
+                onMouseEnter={() => soundRef.current?.playUiHover()}
+                onClick={() => {
+                  soundRef.current?.unlock();
+                  soundRef.current?.playUiClick();
+                  voiceRef.current?.unlockPlayback();
+                  setAudioOpen(false);
+                  setPilotsOpen((prev) => !prev);
+                }}
+              >
+                <span className="online-green-dot" aria-hidden="true" />
+                <span className="online-count-num">{multiplayer.onlineCount}</span>
+                <span className="online-count-label">ONLINE</span>
+              </button>
               {isMobile && (
                 <button
                   type="button"
@@ -644,6 +888,8 @@ export default function CyberWorld(_props: CyberWorldProps) {
                 onClick={() => {
                   soundRef.current?.unlock();
                   soundRef.current?.playUiClick();
+                  voiceRef.current?.unlockPlayback();
+                  setPilotsOpen(false);
                   setAudioOpen((prev) => !prev);
                 }}
               >
@@ -651,6 +897,53 @@ export default function CyberWorld(_props: CyberWorldProps) {
                 <span>AUDIO</span>
               </button>
             </div>
+
+            {voiceError && (
+              <div className="cyber-voice-toast" role="status">
+                {voiceError}
+              </div>
+            )}
+
+            {pilotsOpen && (
+              <div className="cyber-pilots-panel" role="dialog" aria-label="Online pilots">
+                <div className="cyber-audio-header">
+                  <span>OCEAN SQUADRON</span>
+                  <span className={`cyber-audio-status${multiplayer.connected ? ' live' : ''}`}>
+                    {multiplayer.connected ? '1:1 SYNC' : 'LOCAL'}
+                  </span>
+                </div>
+                <div className="cyber-pilots-list">
+                  {(multiplayer.pilots.length > 0 ? multiplayer.pilots : [multiplayer.localPilot]).map((pilot) => {
+                    const isPilotSpeaking = pilot.isLocal ? localSpeaking : Boolean(speakingMap[pilot.id]);
+                    const isPilotMicOn = pilot.isLocal ? micOn : Boolean(micOnMap[pilot.id]);
+                    return (
+                      <div
+                        key={pilot.id}
+                        className={`cyber-pilot-row${pilot.isLocal ? ' is-self' : ''}${isPilotSpeaking ? ' is-speaking' : ''}`}
+                      >
+                        <span
+                          className="cyber-pilot-swatch"
+                          style={{
+                            backgroundColor: pilot.color,
+                            boxShadow: `0 0 8px ${pilot.color}`,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span className="cyber-pilot-name">{pilot.username.toUpperCase()}</span>
+                        {isPilotSpeaking ? (
+                          <span className="cyber-pilot-speaking" aria-label="Speaking">
+                            <i /><i /><i />
+                          </span>
+                        ) : isPilotMicOn ? (
+                          <Mic size={11} className="cyber-pilot-mic-idle" />
+                        ) : null}
+                        {pilot.isLocal && <span className="cyber-pilot-you">YOU</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {audioOpen && (
               <div className="cyber-audio-panel" role="dialog" aria-label="Audio mixer">
@@ -1139,6 +1432,126 @@ export default function CyberWorld(_props: CyberWorldProps) {
               )}
             </div>
           </article>
+        </div>
+      )}
+
+      {/* Cyber Squadron Text Comms */}
+      {!selectedZone && (
+        <div className={`cyber-comms-dock${chatOpen ? ' is-open' : ''}`}>
+          {toastMessages.length > 0 && (
+            <div className="cyber-comms-toasts" aria-live="polite">
+              {toastMessages.map((msg) => (
+                <div key={msg.id} className="cyber-comms-toast">
+                  <span
+                    className="cyber-pilot-swatch"
+                    style={{ backgroundColor: msg.color, boxShadow: `0 0 8px ${msg.color}` }}
+                    aria-hidden="true"
+                  />
+                  <strong style={{ color: msg.color }}>{msg.username.toUpperCase()}:</strong>
+                  <span>{msg.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {chatOpen ? (
+            <div className="cyber-comms-panel" role="dialog" aria-label="Squadron text chat">
+              <div className="cyber-comms-header">
+                <div className="cyber-comms-title">
+                  <span className="online-green-dot" aria-hidden="true" />
+                  <span>SQUADRON COMMS</span>
+                </div>
+                <button
+                  type="button"
+                  className="cyber-comms-close"
+                  aria-label="Close chat"
+                  onClick={() => {
+                    soundRef.current?.playUiClick();
+                    setChatOpen(false);
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              <div className="cyber-comms-messages" ref={chatFeedRef}>
+                {messages.length === 0 ? (
+                  <div className="cyber-comms-empty">
+                    Channel open. Say hello to nearby pilots or hold [V] for voice.
+                  </div>
+                ) : (
+                  messages.map((msg) => (
+                    <div key={msg.id} className={`cyber-comms-msg${msg.isLocal ? ' is-local' : ''}`}>
+                      <div className="cyber-comms-msg-meta">
+                        <span
+                          className="cyber-pilot-swatch"
+                          style={{ backgroundColor: msg.color, boxShadow: `0 0 7px ${msg.color}` }}
+                          aria-hidden="true"
+                        />
+                        <span className="cyber-comms-sender" style={{ color: msg.color }}>
+                          {msg.username.toUpperCase()}
+                        </span>
+                        <span className="cyber-comms-time">{formatChatTime(msg.ts)}</span>
+                      </div>
+                      <p className="cyber-comms-text">{msg.text}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form className="cyber-comms-input-row" onSubmit={handleSendChat}>
+                <input
+                  ref={chatInputRef}
+                  type="text"
+                  className="cyber-comms-input"
+                  value={chatDraft}
+                  maxLength={240}
+                  placeholder="Transmit message..."
+                  aria-label="Chat message"
+                  onFocus={() => {
+                    keysRef.current.clear();
+                    inputRef.current = { forward: 0, turn: 0, boost: false };
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.code === 'Escape') {
+                      e.stopPropagation();
+                      setChatOpen(false);
+                      chatInputRef.current?.blur();
+                    }
+                  }}
+                  onChange={(e) => setChatDraft(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="cyber-comms-send"
+                  aria-label="Send message"
+                  disabled={!chatDraft.trim()}
+                >
+                  <Send size={13} />
+                </button>
+              </form>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="cyber-btn cyber-comms-toggle"
+              aria-label="Open squadron text chat"
+              onMouseEnter={() => soundRef.current?.playUiHover()}
+              onClick={() => {
+                soundRef.current?.unlock();
+                soundRef.current?.playUiClick();
+                voiceRef.current?.unlockPlayback();
+                setChatOpen(true);
+                setUnreadCount(0);
+                setToastIds([]);
+                requestAnimationFrame(() => chatInputRef.current?.focus());
+              }}
+            >
+              <MessageSquare size={13} />
+              <span>{isMobile ? 'CHAT' : 'COMMS [T]'}</span>
+              {unreadCount > 0 && <span className="cyber-comms-badge">{unreadCount}</span>}
+            </button>
+          )}
         </div>
       )}
 

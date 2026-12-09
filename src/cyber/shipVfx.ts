@@ -46,6 +46,7 @@ export interface ShipVfxUpdateInput {
 export interface ShipVfxController {
   update: (input: ShipVfxUpdateInput) => void;
   setReflectionVisibility: (visible: boolean) => void;
+  setAccentColor: (hex: string) => void;
   dispose: () => void;
 }
 
@@ -111,6 +112,7 @@ function createSurfaceWashShader(): THREE.ShaderMaterial {
       uDirL: { value: new THREE.Vector2() },
       uDirR: { value: new THREE.Vector2() },
       uClearance: { value: 1.5 },
+      uAccentColor: { value: new THREE.Color(0xff2244) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -131,6 +133,7 @@ function createSurfaceWashShader(): THREE.ShaderMaterial {
       uniform vec2 uDirL;
       uniform vec2 uDirR;
       uniform float uClearance;
+      uniform vec3 uAccentColor;
       varying vec3 vWorldPos;
 
       float hash21(vec2 p) {
@@ -247,7 +250,7 @@ function createSurfaceWashShader(): THREE.ShaderMaterial {
 
         // Physically grounded colors: warm engine-scatter strictly under nozzle -> cool turbulent air/dust shear outward
         vec3 dustAirCol = mix(vec3(0.56, 0.65, 0.78), vec3(0.76, 0.84, 0.94), clamp(shearWisps + stagCollision * 0.5, 0.0, 1.0));
-        vec3 coreScatterCol = mix(vec3(0.92, 0.22, 0.30), vec3(1.0, 0.62, 0.52), turb);
+        vec3 coreScatterCol = mix(uAccentColor, mix(uAccentColor, vec3(1.0), 0.55), turb);
         vec3 col = mix(dustAirCol, coreScatterCol, clamp(coreImp * 0.85, 0.0, 0.92));
 
         gl_FragColor = vec4(col, alpha);
@@ -416,6 +419,7 @@ function createHeatHazeShader(): THREE.ShaderMaterial {
     uniforms: {
       uTime: { value: 0 },
       uBoost: { value: 0 },
+      uAccentColor: { value: new THREE.Color(0xff4455) },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -438,6 +442,7 @@ function createHeatHazeShader(): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uBoost;
+      uniform vec3 uAccentColor;
       varying vec2 vUv;
       varying vec3 vNormalV;
       varying vec3 vViewDirV;
@@ -449,7 +454,7 @@ function createHeatHazeShader(): THREE.ShaderMaterial {
         float lenFade = smoothstep(0.0, 0.1, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 2.35);
         float shockBand = 0.6 + 0.4 * pow(0.5 + 0.5 * cos(vUv.y * 22.0 - uTime * 28.0), 3.0);
         float alpha = coreOnly * lenFade * shockBand * uBoost * 0.095;
-        vec3 col = mix(vec3(1.0, 0.56, 0.42), vec3(0.75, 0.44, 0.36), vUv.y);
+        vec3 col = mix(mix(uAccentColor, vec3(1.0), 0.45), mix(uAccentColor, vec3(0.78), 0.35), vUv.y);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -796,6 +801,10 @@ export function createShipVfxController(options: ShipVfxOptions): ShipVfxControl
     setReflectionVisibility: (visible: boolean) => {
       shipFxGroup.visible = visible;
       worldFxGroup.visible = visible;
+    },
+    setAccentColor: (hex: string) => {
+      surfaceWashMat.uniforms.uAccentColor.value.set(hex);
+      hazeMat.uniforms.uAccentColor.value.set(hex);
     },
     update: (input: ShipVfxUpdateInput) => {
       const {
