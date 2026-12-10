@@ -1,9 +1,12 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../cms/supabase';
 import type {
+  AdminCommandRecord,
   ChatMessage,
+  DeviceInfo,
   FlightPacket,
   LocalFlightSnapshot,
+  ModerationStatus,
   MultiplayerHudState,
   PilotIdentity,
   RtcSignalPayload,
@@ -36,6 +39,8 @@ interface PresenceRecord {
   number: number;
   username: string;
   color: string;
+  visitorId?: string;
+  deviceSummary?: string;
 }
 
 export interface MultiplayerClientOptions {
@@ -44,6 +49,12 @@ export interface MultiplayerClientOptions {
   onRemoteFlight: (packet: FlightPacket) => void;
   onRemoteLeave: (pilotId: string) => void;
   onChatMessage?: (message: ChatMessage) => void;
+  onChatHistory?: (messages: ChatMessage[]) => void;
+  onDeleteMessage?: (messageId: string) => void;
+  onClearChat?: () => void;
+  onModerationChange?: (status: ModerationStatus) => void;
+  onAnnouncement?: (text: string) => void;
+  onRecallAll?: () => void;
   onRtcSignal?: (signal: RtcSignalPayload) => void;
   onVoiceState?: (status: VoiceStatusPayload) => void;
 }
@@ -54,7 +65,89 @@ export interface MultiplayerClient {
   sendRtcSignal: (signal: Omit<RtcSignalPayload, 'from'>) => void;
   sendVoiceState: (micOn: boolean, speaking: boolean) => void;
   getLocalPilot: () => PilotIdentity;
+  getModerationStatus: () => ModerationStatus;
   dispose: () => void;
+}
+
+const VISITOR_STORAGE_KEY = 'krk_visitor_id_v1';
+
+function getOrCreateVisitorId(): string {
+  const gen = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `v-${Math.random().toString(36).slice(2, 12)}`;
+  if (typeof window === 'undefined') return gen();
+  try {
+    const existing = window.localStorage.getItem(VISITOR_STORAGE_KEY);
+    if (existing && existing.length >= 6) return existing;
+    const created = gen();
+    window.localStorage.setItem(VISITOR_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return gen();
+  }
+}
+
+export function detectDeviceInfo(): DeviceInfo {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return {
+      deviceType: 'desktop',
+      os: 'Unknown',
+      browser: 'Unknown',
+      screen: '0x0',
+      language: 'en',
+      timezone: 'UTC',
+      touchPoints: 0,
+      userAgent: '',
+      summary: 'Desktop',
+    };
+  }
+  const ua = navigator.userAgent || '';
+  const touchPoints = navigator.maxTouchPoints || 0;
+  const minDim = Math.min(window.innerWidth, window.innerHeight);
+
+  let deviceType: DeviceInfo['deviceType'] = 'desktop';
+  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (touchPoints > 1 && /Macintosh/i.test(ua)) || (touchPoints > 0 && minDim >= 600 && minDim <= 1024)) {
+    deviceType = 'tablet';
+  } else if (/Mobi|Android|iPhone|iPod/i.test(ua) || (touchPoints > 0 && window.innerWidth <= 920)) {
+    deviceType = 'mobile';
+  }
+
+  let os = 'Unknown';
+  if (/iPhone|iPad|iPod/i.test(ua) || (touchPoints > 1 && /Macintosh/i.test(ua))) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/CrOS/i.test(ua)) os = 'ChromeOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Unknown';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/Chrome\/|CriOS\//i.test(ua) && !/Edg\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\/|FxiOS\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua)) browser = 'Safari';
+
+  const screen = `${window.screen?.width || window.innerWidth}x${window.screen?.height || window.innerHeight}`;
+  const language = navigator.language || 'en';
+  let timezone = 'UTC';
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    timezone = 'UTC';
+  }
+  const typeLabel = deviceType === 'mobile' ? 'Mobile' : deviceType === 'tablet' ? 'Tablet' : 'Desktop';
+  return {
+    deviceType,
+    os,
+    browser,
+    screen,
+    language,
+    timezone,
+    touchPoints,
+    userAgent: ua.slice(0, 260),
+    summary: `${typeLabel} · ${os} · ${browser}`,
+  };
 }
 
 const CHANNEL_NAME = 'cyber-ocean:world';
@@ -71,6 +164,8 @@ function compareByJoinOrder(a: { joinedAt: number; id: string }, b: { joinedAt: 
 }
 
 export function createMultiplayerClient(options: MultiplayerClientOptions): MultiplayerClient {
+  const visitorId = getOrCreateVisitorId();
+  const deviceInfo = detectDeviceInfo();
   const clientId =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -84,10 +179,21 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
     color: getPilotAccentColor(1),
     joinedAt,
     isLocal: true,
+    visitorId,
+    deviceSummary: deviceInfo.summary,
+  };
+  let moderation: ModerationStatus = {
+    banned: false,
+    mutedText: false,
+    mutedVoice: false,
+    reason: '',
+    expiresAt: null,
+    kickedReason: null,
   };
   let assignedNumber = 0; // 0 until first Presence sync settles our slot
   let disposed = false;
   let subscribed = false;
+  let visitLogged = false;
   let lastSendAt = 0;
   let lastSnapshot: LocalFlightSnapshot | null = null;
   let trackingInFlight = false;
@@ -123,6 +229,7 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
       sendRtcSignal: () => {},
       sendVoiceState: () => {},
       getLocalPilot: () => localPilot,
+      getModerationStatus: () => moderation,
       dispose: () => {
         disposed = true;
       },
@@ -136,8 +243,41 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
     },
   });
 
+  const emitModeration = (next: Partial<ModerationStatus>) => {
+    moderation = { ...moderation, ...next };
+    options.onModerationChange?.(moderation);
+    if ((moderation.banned || moderation.kickedReason) && channel) {
+      const ch = channel;
+      channel = null;
+      subscribed = false;
+      void ch.untrack().catch(() => {});
+      void client.removeChannel(ch);
+    }
+  };
+
+  const logVisitOnce = (label: string) => {
+    if (visitLogged || disposed || moderation.banned) return;
+    visitLogged = true;
+    void client
+      .from('arena_visit_logs')
+      .insert({
+        visitor_id: visitorId,
+        client_id: clientId,
+        guest_label: label,
+        device_type: deviceInfo.deviceType,
+        os: deviceInfo.os,
+        browser: deviceInfo.browser,
+        screen: deviceInfo.screen,
+        language: deviceInfo.language,
+        timezone: deviceInfo.timezone,
+        touch_points: deviceInfo.touchPoints,
+        user_agent: deviceInfo.userAgent,
+      })
+      .then(() => {}, () => {});
+  };
+
   const syncTrackPresence = async (num: number) => {
-    if (!channel || disposed || !subscribed) return;
+    if (!channel || disposed || !subscribed || moderation.banned || moderation.kickedReason) return;
     if (trackingInFlight) {
       pendingTrackNumber = num;
       return;
@@ -150,6 +290,8 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
         number: num,
         username: num > 0 ? formatGuestUsername(num) : '',
         color: num > 0 ? getPilotAccentColor(num) : '',
+        visitorId,
+        deviceSummary: deviceInfo.summary,
       } satisfies PresenceRecord);
     } catch {
       // Ignore transient reconnect errors
@@ -209,6 +351,8 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
         number: typeof rec.number === 'number' ? rec.number : 0,
         username: rec.username || '',
         color: rec.color || '',
+        visitorId: rec.visitorId || '',
+        deviceSummary: rec.deviceSummary || '',
       });
     }
 
@@ -220,6 +364,8 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
         number: assignedNumber,
         username: assignedNumber > 0 ? localPilot.username : '',
         color: assignedNumber > 0 ? localPilot.color : '',
+        visitorId,
+        deviceSummary: deviceInfo.summary,
       });
     }
 
@@ -257,9 +403,12 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
             color: getPilotAccentColor(assignedNumber),
             joinedAt,
             isLocal: true,
+            visitorId,
+            deviceSummary: deviceInfo.summary,
           };
           usedNumbers.add(assignedNumber);
           void syncTrackPresence(assignedNumber);
+          logVisitOnce(localPilot.username);
           if (prevNumber !== assignedNumber) {
             options.onLocalPilotAssigned?.(localPilot);
           }
@@ -280,6 +429,8 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
           color: r.color || getPilotAccentColor(num),
           joinedAt: r.joinedAt,
           isLocal: false,
+          visitorId: r.visitorId,
+          deviceSummary: r.deviceSummary,
         };
       })
       .sort((a, b) => a.number - b.number || compareByJoinOrder(a, b));
@@ -291,6 +442,123 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
       pilots,
     });
   };
+
+  const handleAdminCommand = (cmd: AdminCommandRecord) => {
+    if (disposed || !cmd) return;
+    const targetsSelf =
+      cmd.target_visitor_id === visitorId ||
+      cmd.target_client_id === clientId ||
+      cmd.target_visitor_id === 'ALL';
+
+    switch (cmd.action) {
+      case 'kick':
+        if (targetsSelf) {
+          emitModeration({
+            kickedReason: typeof cmd.payload?.reason === 'string' && cmd.payload.reason
+              ? cmd.payload.reason
+              : 'Removed from the arena by an administrator.',
+          });
+        }
+        break;
+      case 'ban':
+        if (targetsSelf) {
+          emitModeration({
+            banned: true,
+            reason: typeof cmd.payload?.reason === 'string' ? cmd.payload.reason : '',
+            expiresAt: typeof cmd.payload?.expiresAt === 'string' ? cmd.payload.expiresAt : null,
+          });
+        }
+        break;
+      case 'unban':
+        if (targetsSelf) {
+          emitModeration({ banned: false, reason: '', expiresAt: null, kickedReason: null });
+        }
+        break;
+      case 'mute_text':
+        if (targetsSelf) emitModeration({ mutedText: true });
+        break;
+      case 'unmute_text':
+        if (targetsSelf) emitModeration({ mutedText: false });
+        break;
+      case 'mute_voice':
+        if (targetsSelf) emitModeration({ mutedVoice: true });
+        break;
+      case 'unmute_voice':
+        if (targetsSelf) emitModeration({ mutedVoice: false });
+        break;
+      case 'delete_message':
+        if (typeof cmd.payload?.messageId === 'string') {
+          options.onDeleteMessage?.(cmd.payload.messageId);
+        }
+        break;
+      case 'clear_chat':
+        options.onClearChat?.();
+        break;
+      case 'announce':
+        if (typeof cmd.payload?.text === 'string' && cmd.payload.text.trim()) {
+          options.onAnnouncement?.(cmd.payload.text.trim());
+        }
+        break;
+      case 'recall_all':
+        options.onRecallAll?.();
+        break;
+    }
+  };
+
+  let commandChannel: RealtimeChannel | null = client
+    .channel('cyber-ocean:admin-events')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'arena_commands' },
+      (payload) => {
+        handleAdminCommand(payload.new as AdminCommandRecord);
+      }
+    )
+    .subscribe();
+
+  void (async () => {
+    try {
+      const { data: modRows } = await client.rpc('get_arena_moderation', {
+        p_visitor_id: visitorId,
+      });
+      if (disposed) return;
+      const row = Array.isArray(modRows) ? modRows[0] : modRows;
+      if (row) {
+        emitModeration({
+          banned: Boolean(row.banned),
+          mutedText: Boolean(row.muted_text),
+          mutedVoice: Boolean(row.muted_voice),
+          reason: row.reason || '',
+          expiresAt: row.expires_at || null,
+        });
+        if (row.banned) return;
+      }
+    } catch {
+      // Migration may not be applied yet; continue with live Realtime mode
+    }
+
+    try {
+      const { data: history } = await client
+        .from('arena_messages')
+        .select('id, client_id, username, color, body, created_at')
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (!disposed && Array.isArray(history) && history.length > 0) {
+        const mapped: ChatMessage[] = history.reverse().map((m) => ({
+          id: m.id,
+          senderId: m.client_id,
+          username: m.username,
+          color: m.color,
+          text: m.body,
+          ts: new Date(m.created_at).getTime(),
+          isLocal: m.client_id === clientId,
+        }));
+        options.onChatHistory?.(mapped);
+      }
+    } catch {
+      // Ignore if arena_messages table does not exist yet
+    }
+  })();
 
   channel
     .on('presence', { event: 'sync' }, () => {
@@ -340,7 +608,7 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
       options.onVoiceState?.(payload);
     })
     .subscribe((status) => {
-      if (disposed) return;
+      if (disposed || moderation.banned || moderation.kickedReason) return;
       if (status === 'SUBSCRIBED') {
         subscribed = true;
         void syncTrackPresence(assignedNumber);
@@ -354,7 +622,7 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
   return {
     publishFlight: (snapshot: LocalFlightSnapshot, force = false) => {
       lastSnapshot = snapshot;
-      if (disposed || !subscribed || assignedNumber <= 0) return;
+      if (disposed || !subscribed || assignedNumber <= 0 || moderation.banned || moderation.kickedReason) return;
       const now = performance.now();
       const moving = snapshot.spd > 0.12 || Math.abs(snapshot.rz) > 0.03 || snapshot.bst === 1;
       const interval = moving ? ACTIVE_SEND_INTERVAL_MS : IDLE_SEND_INTERVAL_MS;
@@ -363,6 +631,7 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
       }
     },
     sendChat: (text: string) => {
+      if (moderation.banned || moderation.mutedText || moderation.kickedReason) return null;
       const clean = text.trim().slice(0, 240);
       if (!clean || disposed) return null;
       const msg: ChatMessage = {
@@ -382,10 +651,21 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
           payload: msg,
         });
       }
+      void client
+        .from('arena_messages')
+        .insert({
+          id: msg.id,
+          visitor_id: visitorId,
+          client_id: clientId,
+          username: msg.username,
+          color: msg.color,
+          body: msg.text,
+        })
+        .then(() => {}, () => {});
       return msg;
     },
     sendRtcSignal: (signal) => {
-      if (!channel || disposed || !subscribed) return;
+      if (!channel || disposed || !subscribed || moderation.banned || moderation.kickedReason) return;
       void channel.send({
         type: 'broadcast',
         event: 'rtc-signal',
@@ -394,7 +674,7 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
     },
     sendVoiceState: (micOn, speaking) => {
       currentVoiceStatus = { micOn, speaking };
-      if (!channel || disposed || !subscribed) return;
+      if (!channel || disposed || !subscribed || moderation.banned || moderation.kickedReason) return;
       void channel.send({
         type: 'broadcast',
         event: 'voice-state',
@@ -402,6 +682,7 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
       });
     },
     getLocalPilot: () => localPilot,
+    getModerationStatus: () => moderation,
     dispose: () => {
       disposed = true;
       subscribed = false;
@@ -410,6 +691,11 @@ export function createMultiplayerClient(options: MultiplayerClientOptions): Mult
       if (ch) {
         void ch.untrack().catch(() => {});
         void client.removeChannel(ch);
+      }
+      const cmdCh = commandChannel;
+      commandChannel = null;
+      if (cmdCh) {
+        void client.removeChannel(cmdCh);
       }
     },
   };

@@ -148,7 +148,10 @@ function PortfolioApp() {
  }, []);
  const adminHost=location.hostname==='admin.asta-cc.tech';
  const requestedPath=route.split('?')[0].replace(/\/$/,'')||'/';
- const path=adminHost&&requestedPath==='/'?'/admin':requestedPath;const page=path==='/about'?'about':path.startsWith('/blog')?'blog':path==='/admin'?'admin':'home';
+ const path=adminHost?(requestedPath==='/'?'/admin':requestedPath==='/arena'?'/admin/arena':requestedPath):requestedPath;
+ const isArenaAdmin=path==='/admin/arena';
+ const isAdminRoute=path==='/admin'||isArenaAdmin;
+ const page=path==='/about'?'about':path.startsWith('/blog')?'blog':isAdminRoute?'admin':'home';
  const [theme,setTheme]=useState<'dark'|'light'>(()=>{try{return localStorage.getItem('asta-theme-v1')==='light'?'light':'dark'}catch{return 'dark'}});
  const [classicMode, setClassicMode] = useState(() =>
    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -203,7 +206,7 @@ function PortfolioApp() {
      </Suspense>
    );
  }
- return <><a className="skip" href="#main">Skip to content</a><header className="site-header"><nav className="nav-wrap" aria-label="Main navigation"><a className="wordmark" href={adminHost?'https://www.asta-cc.tech/':'/'}>{me.brand}</a><div className="nav-links">{['home','blog','about'].map(p=><a key={p} href={`${adminHost?'https://www.asta-cc.tech':''}${p==='home'?'/':`/${p}/`}`} aria-current={page===p?'page':undefined}>{p}</a>)}{path==='/'&&<button type="button" className="theme-toggle world-toggle" onClick={()=>setClassicMode(false)} title="Enter 3D Cyber-Arena" aria-label="Enter 3D Cyber-Arena"><Box size={16}/><span>3D</span></button>}<button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme==='dark'?'light':'dark'} theme`}>{theme==='dark'?<Moon size={21}/>:<Sun size={21}/>}</button></div></nav></header><main id="main" key={route} tabIndex={-1} className="container page-enter">{path==='/admin'?<Suspense fallback={<p>Loading studio…</p>}><Admin/></Suspense>:path==='/'?<Home/>:path==='/about'?<About/>:path==='/blog'?<Blog/>:path.startsWith('/blog/')?<Article slug={path.split('/')[2]}/>:<div className="reading"><h1>Page not found</h1><a href="/">Back home →</a></div>}</main><footer className="site-footer"><Socials/><p>© {new Date().getFullYear()} {me.name}<span> · Asta portfolio · {me.footerText}</span></p><a className="back-top" href="#" onClick={(event) => {
+ return <><a className="skip" href="#main">Skip to content</a><header className="site-header"><nav className="nav-wrap" aria-label="Main navigation"><a className="wordmark" href={adminHost?'https://www.asta-cc.tech/':'/'}>{me.brand}</a><div className="nav-links">{['home','blog','about'].map(p=><a key={p} href={`${adminHost?'https://www.asta-cc.tech':''}${p==='home'?'/':`/${p}/`}`} aria-current={page===p?'page':undefined}>{p}</a>)}{path==='/'&&<button type="button" className="theme-toggle world-toggle" onClick={()=>setClassicMode(false)} title="Enter 3D Cyber-Arena" aria-label="Enter 3D Cyber-Arena"><Box size={16}/><span>3D</span></button>}<button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme==='dark'?'light':'dark'} theme`}>{theme==='dark'?<Moon size={21}/>:<Sun size={21}/>}</button></div></nav></header><main id="main" key={route} tabIndex={-1} className="container page-enter">{isAdminRoute?<Suspense fallback={<p>Loading studio…</p>}><Admin initialTab={isArenaAdmin?'arena':'posts'}/></Suspense>:path==='/'?<Home/>:path==='/about'?<About/>:path==='/blog'?<Blog/>:path.startsWith('/blog/')?<Article slug={path.split('/')[2]}/>:<div className="reading"><h1>Page not found</h1><a href="/">Back home →</a></div>}</main><footer className="site-footer"><Socials/><p>© {new Date().getFullYear()} {me.name}<span> · Asta portfolio · {me.footerText}</span></p><a className="back-top" href="#" onClick={(event) => {
    event.preventDefault();
    window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' as ScrollBehavior : 'smooth' });
  }}>back to top ↑</a></footer></>;

@@ -33,6 +33,8 @@ export interface PilotIdentity {
   color: string;
   joinedAt: number;
   isLocal?: boolean;
+  visitorId?: string;
+  deviceSummary?: string;
 }
 
 export interface FlightPacket {
@@ -84,4 +86,47 @@ export interface VoiceStatusPayload {
   id: string;
   micOn: boolean;
   speaking: boolean;
+}
+
+export interface DeviceInfo {
+  deviceType: 'mobile' | 'tablet' | 'desktop';
+  os: string;
+  browser: string;
+  screen: string;
+  language: string;
+  timezone: string;
+  touchPoints: number;
+  userAgent: string;
+  summary: string;
+}
+
+export interface ModerationStatus {
+  banned: boolean;
+  mutedText: boolean;
+  mutedVoice: boolean;
+  reason: string;
+  expiresAt: string | null;
+  kickedReason: string | null;
+}
+
+export type AdminCommandAction =
+  | 'kick'
+  | 'ban'
+  | 'unban'
+  | 'mute_text'
+  | 'unmute_text'
+  | 'mute_voice'
+  | 'unmute_voice'
+  | 'delete_message'
+  | 'clear_chat'
+  | 'announce'
+  | 'recall_all';
+
+export interface AdminCommandRecord {
+  id: string;
+  action: AdminCommandAction;
+  target_visitor_id: string;
+  target_client_id: string;
+  payload: Record<string, unknown>;
+  created_at: string;
 }

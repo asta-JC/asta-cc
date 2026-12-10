@@ -33,7 +33,14 @@ import {
 } from './multiplayer';
 import { createVoiceChatManager, type VoiceChatManager } from './voiceChat';
 import { buildWorldZones } from './worldLayout';
-import type { ChatMessage, ControlInput, CraftState, MultiplayerHudState, WorldZone } from './types';
+import type {
+  ChatMessage,
+  ControlInput,
+  CraftState,
+  ModerationStatus,
+  MultiplayerHudState,
+  WorldZone,
+} from './types';
 import './cyber.css';
 
 interface CyberWorldProps {
@@ -94,7 +101,6 @@ export default function CyberWorld(_props: CyberWorldProps) {
 
   const [isMobile, setIsMobile] = useState(detectMobileDevice);
   const [isPortrait, setIsPortrait] = useState(detectPortrait);
-  const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
   const [selectedZone, setSelectedZone] = useState<WorldZone | null>(null);
@@ -137,6 +143,18 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const chatInputRef = useRef<HTMLInputElement>(null);
   const chatFeedRef = useRef<HTMLDivElement>(null);
   const toastTimersRef = useRef<number[]>([]);
+  const announceTimerRef = useRef<number>(0);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [moderation, setModeration] = useState<ModerationStatus>({
+    banned: false,
+    mutedText: false,
+    mutedVoice: false,
+    reason: '',
+    expiresAt: null,
+    kickedReason: null,
+  });
+  const moderationRef = useRef(moderation);
+  moderationRef.current = moderation;
   const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>({
     master: 0.50,
     music: 0.80,
@@ -186,9 +204,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
   useEffect(() => {
     const onResize = () => {
       setIsMobile(detectMobileDevice());
-      const portraitNow = detectPortrait();
-      setIsPortrait(portraitNow);
-      if (!portraitNow) setPortraitDismissed(false);
+      setIsPortrait(detectPortrait());
     };
     const onFullscreenChange = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
@@ -340,8 +356,18 @@ export default function CyberWorld(_props: CyberWorldProps) {
           return next;
         });
       },
+      onChatHistory: (history) => {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const merged = [...history.filter((m) => !seen.has(m.id)), ...prev];
+          return merged.slice(-50);
+        });
+      },
       onChatMessage: (msg) => {
-        setMessages((prev) => [...prev.slice(-49), msg]);
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev.slice(-49), msg];
+        });
         if (!msg.isLocal) {
           sound.playUiHover();
           if (!chatOpenRef.current) {
@@ -353,6 +379,36 @@ export default function CyberWorld(_props: CyberWorldProps) {
             toastTimersRef.current.push(timerId);
           }
         }
+      },
+      onDeleteMessage: (messageId) => {
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
+        setToastIds((prev) => prev.filter((id) => id !== messageId));
+      },
+      onClearChat: () => {
+        setMessages([]);
+        setToastIds([]);
+        setUnreadCount(0);
+      },
+      onModerationChange: (nextMod) => {
+        setModeration(nextMod);
+        if (nextMod.mutedVoice || nextMod.banned || nextMod.kickedReason) {
+          pttActiveRef.current = false;
+          void voice.setMicActive(false);
+        }
+        if (nextMod.banned || nextMod.kickedReason) {
+          setChatOpen(false);
+          setPilotsOpen(false);
+          setAudioOpen(false);
+        }
+      },
+      onAnnouncement: (text) => {
+        setAnnouncement(text);
+        sound.playModalOpen();
+        window.clearTimeout(announceTimerRef.current);
+        announceTimerRef.current = window.setTimeout(() => setAnnouncement(null), 10000);
+      },
+      onRecallAll: () => {
+        handle.teleportToOrigin();
       },
       onRtcSignal: (signal) => {
         voice.handleSignal(signal);
@@ -367,6 +423,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
 
     return () => {
       window.clearTimeout(cinemaTimerRef.current);
+      window.clearTimeout(announceTimerRef.current);
       toastTimersRef.current.forEach((tid) => window.clearTimeout(tid));
       toastTimersRef.current = [];
       voice.dispose();
@@ -382,8 +439,9 @@ export default function CyberWorld(_props: CyberWorldProps) {
   }, []);
 
   useEffect(() => {
-    sceneRef.current?.setPaused(!!selectedZone);
-    soundRef.current?.setDucked(!!selectedZone);
+    const blocked = moderation.banned || Boolean(moderation.kickedReason);
+    sceneRef.current?.setPaused(!!selectedZone || blocked);
+    soundRef.current?.setDucked(!!selectedZone || blocked);
     if (selectedZone && !prevSelectedRef.current) {
       soundRef.current?.playModalOpen();
       resetJoy();
@@ -393,7 +451,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
       soundRef.current?.playModalClose();
     }
     prevSelectedRef.current = selectedZone;
-  }, [selectedZone]);
+  }, [selectedZone, moderation.banned, moderation.kickedReason]);
 
   // 60fps HUD speedometer & reactive keycap telemetry loop
   useEffect(() => {
@@ -415,7 +473,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
       }
       if (speedModeRef.current) {
         speedModeRef.current.textContent =
-          knots < 8 ? 'VTOL HOVER' : boosting ? 'AFTERBURN' : 'CRUISE';
+          knots < 8 ? 'HOVER' : boosting ? 'BOOST' : 'FLYING';
       }
       if (speedBoxRef.current) {
         speedBoxRef.current.classList.toggle('is-boosting', boosting && knots >= 8);
@@ -532,6 +590,10 @@ export default function CyberWorld(_props: CyberWorldProps) {
         return;
       }
       if (e.code === 'KeyV' && !e.repeat && !selectedZone) {
+        if (moderationRef.current.mutedVoice || moderationRef.current.banned || moderationRef.current.kickedReason) {
+          setVoiceError('Voice comms muted by administrator.');
+          return;
+        }
         soundRef.current?.unlock();
         voiceRef.current?.unlockPlayback();
         if (!micOnRef.current) {
@@ -746,6 +808,10 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const isMasterMuted = audioVolumes.master <= 0.01;
 
   const handleToggleMic = () => {
+    if (moderation.mutedVoice || moderation.banned || moderation.kickedReason) {
+      setVoiceError('Voice comms muted by administrator.');
+      return;
+    }
     soundRef.current?.unlock();
     soundRef.current?.playUiClick();
     voiceRef.current?.unlockPlayback();
@@ -818,8 +884,8 @@ export default function CyberWorld(_props: CyberWorldProps) {
       <div className="cyber-hud">
         <div className="hud-top">
           <div className="brand-block">
-            <div className="brand-tag">{settings.brand} // KRAKEN-09 INTERCEPTOR</div>
-            <div className="brand-title">{settings.name}</div>
+            <div className="brand-tag">KRAKEN-01</div>
+            <div className="brand-title">Nurmuhammad&apos;s World</div>
             <div className="brand-sub">
               {settings.keywords.replace(/open\s*source/gi, 'Software Developer')}
             </div>
@@ -832,7 +898,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
                 }}
                 aria-hidden="true"
               />
-              <span>PILOT // {multiplayer.localPilot.username.toUpperCase()}</span>
+              <span>{multiplayer.localPilot.username.toUpperCase()}</span>
             </div>
           </div>
 
@@ -840,15 +906,21 @@ export default function CyberWorld(_props: CyberWorldProps) {
             <div className="hud-nav-row">
               <button
                 type="button"
-                className={`cyber-btn cyber-mic-btn${micOn ? ' live' : ''}${localSpeaking ? ' speaking' : ''}`}
+                className={`cyber-btn cyber-mic-btn${micOn ? ' live' : ''}${localSpeaking ? ' speaking' : ''}${moderation.mutedVoice ? ' is-muted-admin' : ''}`}
                 aria-pressed={micOn}
-                aria-label={micOn ? 'Mute microphone' : 'Enable voice chat microphone'}
-                title={isMobile ? 'Toggle Voice Mic' : 'Toggle Mic (or hold V to talk)'}
+                aria-label={moderation.mutedVoice ? 'Voice muted by admin' : micOn ? 'Mute microphone' : 'Enable voice chat microphone'}
+                title={
+                  moderation.mutedVoice
+                    ? 'Voice muted by administrator'
+                    : isMobile
+                      ? 'Toggle Voice Mic'
+                      : 'Toggle Mic (or hold V to talk)'
+                }
                 onMouseEnter={() => soundRef.current?.playUiHover()}
                 onClick={handleToggleMic}
               >
                 {micOn ? <Mic size={13} /> : <MicOff size={13} />}
-                <span>{micOn ? (localSpeaking ? 'TALKING' : 'MIC ON') : 'MIC'}</span>
+                <span>{moderation.mutedVoice ? 'MUTED' : micOn ? (localSpeaking ? 'TALKING' : 'MIC ON') : 'MIC'}</span>
               </button>
               <button
                 type="button"
@@ -1067,7 +1139,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
               <span className="speedo-label-top">SPEED</span>
               <div className="speedo-value-row">
                 <span ref={speedValRef} className="speedo-value">000</span>
-                <span className="speedo-unit">KTS</span>
+                <span className="speedo-unit">KM/H</span>
               </div>
             </div>
           </div>
@@ -1085,8 +1157,8 @@ export default function CyberWorld(_props: CyberWorldProps) {
           </div>
 
           <div className="speedo-footer">
-            <span>THRUST</span>
-            <span ref={speedModeRef} className="speedo-mode">VTOL HOVER</span>
+            <span>POWER</span>
+            <span ref={speedModeRef} className="speedo-mode">HOVER</span>
           </div>
         </div>
       )}
@@ -1094,7 +1166,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
       {/* Desktop Right-Side Control Hint */}
       {!isMobile && !selectedZone && (
         <aside className="cyber-controls-hint" aria-label="Flight controls">
-          <div className="hint-header">FLIGHT CTRL</div>
+          <div className="hint-header">CONTROLS</div>
           <div className="hint-wasd-grid">
             <div className="hint-row">
               <span ref={keyWRef} className="cyber-key">W</span>
@@ -1149,7 +1221,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
               <div className="cyber-joystick-ring" />
               <div ref={joyKnobRef} className="cyber-joystick-knob" />
             </div>
-            <span className="cyber-joystick-label">STEER / THRUST</span>
+            <span className="cyber-joystick-label">MOVE</span>
           </div>
 
           <div
@@ -1161,7 +1233,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
               ref={brakeBtnRef}
               type="button"
               className="cyber-brake-btn"
-              aria-label="Airbrake stop"
+              aria-label="Stop ship"
               onPointerDown={(e) => {
                 e.stopPropagation();
                 soundRef.current?.unlock();
@@ -1185,7 +1257,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
               }}
             >
               <ArrowDown size={15} strokeWidth={2.4} />
-              <span>BRAKE</span>
+              <span>STOP</span>
             </button>
 
             <div className="cyber-boost-wrap">
@@ -1219,23 +1291,23 @@ export default function CyberWorld(_props: CyberWorldProps) {
                 <Flame size={20} strokeWidth={2.2} />
                 <span>BOOST</span>
               </button>
-              <span className="cyber-joystick-label">HOLD SPEED UP</span>
+              <span className="cyber-joystick-label">GO FAST</span>
             </div>
           </div>
         </>
       )}
 
       {/* Portrait Mobile Orientation + Fullscreen Gate */}
-      {isMobile && isPortrait && !portraitDismissed && !selectedZone && cinemaPhase === 'NONE' && (
+      {isMobile && isPortrait && !selectedZone && cinemaPhase === 'NONE' && (
         <div className="cyber-rotate-overlay" role="dialog" aria-modal="true" aria-label="Rotate device to landscape">
           <div className="cyber-rotate-card">
             <div className="cyber-rotate-icon" aria-hidden="true">
               <Smartphone size={36} strokeWidth={1.6} />
             </div>
-            <span className="cyber-rotate-eyebrow">FLIGHT DECK // MOBILE MODE</span>
+            <span className="cyber-rotate-eyebrow">MOBILE FLIGHT DECK</span>
             <h2>ROTATE PHONE TO LANDSCAPE</h2>
             <p>
-              Turn your phone sideways and enable fullscreen for the best ocean cockpit view, left flight stick, and right boost throttle.
+              Turn your phone sideways and enable fullscreen to fly your ship.
             </p>
             <div className="cyber-rotate-actions">
               <button
@@ -1245,16 +1317,6 @@ export default function CyberWorld(_props: CyberWorldProps) {
               >
                 <Maximize2 size={14} />
                 <span>FULLSCREEN + LANDSCAPE</span>
-              </button>
-              <button
-                type="button"
-                className="cyber-rotate-skip"
-                onClick={() => {
-                  soundRef.current?.unlock();
-                  setPortraitDismissed(true);
-                }}
-              >
-                Continue in portrait anyway
               </button>
             </div>
           </div>
@@ -1506,7 +1568,8 @@ export default function CyberWorld(_props: CyberWorldProps) {
                   className="cyber-comms-input"
                   value={chatDraft}
                   maxLength={240}
-                  placeholder="Transmit message..."
+                  disabled={moderation.mutedText || moderation.banned}
+                  placeholder={moderation.mutedText ? 'Text chat muted by admin' : 'Transmit message...'}
                   aria-label="Chat message"
                   onFocus={() => {
                     keysRef.current.clear();
@@ -1525,7 +1588,7 @@ export default function CyberWorld(_props: CyberWorldProps) {
                   type="submit"
                   className="cyber-comms-send"
                   aria-label="Send message"
-                  disabled={!chatDraft.trim()}
+                  disabled={moderation.mutedText || moderation.banned || !chatDraft.trim()}
                 >
                   <Send size={13} />
                 </button>
@@ -1552,6 +1615,59 @@ export default function CyberWorld(_props: CyberWorldProps) {
               {unreadCount > 0 && <span className="cyber-comms-badge">{unreadCount}</span>}
             </button>
           )}
+        </div>
+      )}
+
+      {/* Admin System Broadcast Banner */}
+      {announcement && !moderation.banned && !moderation.kickedReason && (
+        <div className="cyber-admin-announce" role="alert">
+          <span className="pulse-dot" />
+          <strong>ADMIN BROADCAST:</strong>
+          <span>{announcement}</span>
+          <button
+            type="button"
+            className="cyber-comms-close"
+            aria-label="Dismiss announcement"
+            onClick={() => setAnnouncement(null)}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Admin Kick / Ban Lock Screen */}
+      {(moderation.banned || moderation.kickedReason) && (
+        <div className="cyber-mod-lock" role="alertdialog" aria-modal="true" aria-label="Arena access notice">
+          <div className="cyber-mod-card">
+            <span className="cyber-cinema-kicker">
+              {moderation.banned ? 'SECTOR ACCESS DENIED' : 'DISCONNECTED FROM SECTOR'}
+            </span>
+            <h2>{moderation.banned ? 'PILOT BANNED' : 'REMOVED BY ADMIN'}</h2>
+            <p>
+              {moderation.banned
+                ? moderation.reason || 'Your vessel has been banned from the Cyber-Ocean arena by an administrator.'
+                : moderation.kickedReason}
+            </p>
+            {moderation.banned && moderation.expiresAt && (
+              <p className="cyber-mod-expiry">
+                Expires: {new Date(moderation.expiresAt).toLocaleString()}
+              </p>
+            )}
+            <div className="cyber-mod-actions">
+              {!moderation.banned && (
+                <button
+                  type="button"
+                  className="cyber-btn active"
+                  onClick={() => window.location.reload()}
+                >
+                  RECONNECT TO ARENA
+                </button>
+              )}
+              <a className="cyber-btn" href="/about/">
+                VIEW PORTFOLIO
+              </a>
+            </div>
+          </div>
         </div>
       )}
 

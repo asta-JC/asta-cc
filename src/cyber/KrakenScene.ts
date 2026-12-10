@@ -54,6 +54,7 @@ export interface KrakenSceneHandle {
   setAutoOrbit: (v: boolean) => void;
   setCameraPreset: (preset: CameraPresetKey) => void;
   teleportToZone: (zone: WorldZone) => void;
+  teleportToOrigin: () => void;
   exitCinemaEntry: () => void;
   setPaused: (paused: boolean) => void;
   setQuality: (quality: GraphicsQuality) => void;
@@ -1347,6 +1348,15 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
       const cz = craftRef.current.z;
       state.targetCamPos = p.pos.clone().add(new THREE.Vector3(cx, 0, cz));
       state.targetLookAt = p.target.clone().add(new THREE.Vector3(cx, 0, cz));
+    },
+    teleportToOrigin: () => {
+      craftRef.current.x = 0;
+      craftRef.current.z = 0;
+      craftRef.current.yaw = 0;
+      craftRef.current.speed = 0;
+      velocity = 0;
+      state.targetCamPos = new THREE.Vector3(0, 4.29, -13.81);
+      state.targetLookAt = new THREE.Vector3(0, TARGET_Y, LOOK_AHEAD);
     },
     teleportToZone: (zone) => {
       hasMovedSinceSpawn = true;
