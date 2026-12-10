@@ -119,9 +119,9 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
     const presetPr = QUALITY_PRESETS[quality].maxPixelRatio;
     const devicePr = window.devicePixelRatio || 1;
     if (!isMobile) return Math.min(devicePr, presetPr);
-    // Keep mobile framebuffer within 720p bounds (<= 1280x720) for crispness and smooth frame pacing
+    // Keep mobile framebuffer <= 1.0 DPR and within 720p bounds for smooth mobile frame pacing
     const capBy720p = Math.min(1280 / Math.max(w, 1), 720 / Math.max(h, 1));
-    return THREE.MathUtils.clamp(Math.min(devicePr, 1.25, capBy720p), 0.6, 1.25);
+    return THREE.MathUtils.clamp(Math.min(devicePr, 1.0, capBy720p), 0.65, 1.0);
   };
 
   let baseCameraFov = getCameraFov(width, height);
@@ -155,7 +155,7 @@ export function createKrakenScene(options: KrakenSceneOptions): KrakenSceneHandl
   const shipReflTarget = new THREE.Vector3();
   const shipReflMatrix = new THREE.Matrix4();
   const tmpClearCol = new THREE.Color();
-  const getReflSize = (q: GraphicsQuality) => (q === 'high' || q === 'ultra' ? 512 : 320);
+  const getReflSize = (q: GraphicsQuality) => (isMobile ? 1 : q === 'high' || q === 'ultra' ? 512 : 320);
   const initialReflSize = getReflSize(currentQuality);
   const shipReflRT = new THREE.WebGLRenderTarget(initialReflSize, initialReflSize, {
     minFilter: THREE.LinearFilter,

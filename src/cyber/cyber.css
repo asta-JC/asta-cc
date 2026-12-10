@@ -541,191 +541,108 @@
   font-size: 8px;
 }
 
-/* Mobile Touch Controls (Left Joystick + Right Brake & Boost) */
-.cyber-joystick-wrap,
+/* Mobile Touch Controls (Left W/A/D Keys + Right SHIFT Boost) */
+.cyber-wad-pad,
 .cyber-right-controls {
   position: fixed;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: max(14px, env(safe-area-inset-bottom));
   display: flex;
   z-index: 22;
   pointer-events: none;
   touch-action: none;
   -webkit-user-select: none;
+  user-select: none;
   -webkit-touch-callout: none;
 }
 
-.cyber-joystick-wrap {
-  left: max(18px, env(safe-area-inset-left));
+.cyber-wad-pad {
+  left: max(16px, env(safe-area-inset-left));
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
-.cyber-right-controls {
-  right: max(18px, env(safe-area-inset-right));
-  flex-direction: row;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.cyber-boost-wrap {
+.cyber-wad-row {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  pointer-events: none;
-  touch-action: none;
-}
-
-.cyber-joystick {
-  position: relative;
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  background: radial-gradient(circle at center, rgba(255, 0, 51, 0.1) 0%, rgba(7, 9, 16, 0.78) 72%);
-  border: 1.5px solid rgba(255, 0, 51, 0.48);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.58), inset 0 0 18px rgba(255, 0, 51, 0.14);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  display: grid;
-  place-items: center;
-  pointer-events: auto;
-  touch-action: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-/* Invisible generous catch margin around stick perimeter */
-.cyber-joystick-ring::after {
-  content: '';
-  position: absolute;
-  inset: -26px;
-  border-radius: 50%;
-}
-
-.cyber-joystick-wrap.is-active .cyber-joystick {
-  border-color: rgba(255, 51, 88, 0.9);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(255, 0, 51, 0.35), inset 0 0 22px rgba(255, 0, 51, 0.24);
-}
-
-.cyber-joystick::before,
-.cyber-joystick::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  background: rgba(255, 0, 51, 0.22);
-}
-
-.cyber-joystick::before {
-  width: 72%;
-  height: 1px;
-}
-
-.cyber-joystick::after {
-  width: 1px;
-  height: 72%;
-}
-
-.cyber-joystick-ring {
-  position: absolute;
-  inset: 14px;
-  border-radius: 50%;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
-  pointer-events: none;
-}
-
-.cyber-joystick-knob {
-  position: relative;
-  z-index: 2;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ff99aa, var(--neon));
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  box-shadow: 0 0 16px rgba(255, 0, 51, 0.85);
-  will-change: transform;
-}
-
-.cyber-brake-btn {
-  width: 56px;
-  height: 56px;
-  margin-bottom: 18px;
-  border-radius: 50%;
-  display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  background: rgba(10, 12, 20, 0.82);
-  border: 1.5px solid rgba(159, 184, 232, 0.45);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), inset 0 0 12px rgba(159, 184, 232, 0.12);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: rgba(235, 240, 255, 0.92);
+  gap: 6px;
+  pointer-events: none;
+}
+
+.cyber-keycap-btn {
+  width: 50px;
+  height: 50px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 11, 20, 0.86);
+  border: 1.5px solid rgba(255, 0, 51, 0.5);
+  box-shadow: 0 4px 0 rgba(120, 0, 24, 0.65), 0 8px 20px rgba(0, 0, 0, 0.55), inset 0 0 12px rgba(255, 0, 51, 0.14);
+  color: #f4f6ff;
   font-family: 'Orbitron', sans-serif;
-  font-size: 7.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease, box-shadow 0.08s ease;
 }
 
-.cyber-brake-btn.is-active {
-  transform: scale(0.92);
-  background: rgba(159, 184, 232, 0.28);
+.cyber-keycap-btn.is-active {
+  transform: translateY(3px);
+  background: rgba(255, 0, 51, 0.82);
   border-color: #ffffff;
   color: #ffffff;
-  box-shadow: 0 0 22px rgba(159, 184, 232, 0.65);
+  box-shadow: 0 1px 0 rgba(120, 0, 24, 0.8), 0 0 20px rgba(255, 0, 51, 0.72), inset 0 0 12px rgba(255, 255, 255, 0.28);
 }
 
-.cyber-boost-btn {
-  width: 86px;
-  height: 86px;
-  border-radius: 50%;
-  display: flex;
-  flex-direction: column;
+.cyber-right-controls {
+  right: max(16px, env(safe-area-inset-right));
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.cyber-shift-btn {
+  min-width: 102px;
+  height: 54px;
+  padding: 0 16px;
+  border-radius: 10px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  background: radial-gradient(circle at 50% 35%, rgba(255, 0, 51, 0.24) 0%, rgba(10, 10, 18, 0.84) 76%);
-  border: 1.5px solid rgba(255, 0, 51, 0.62);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.58), inset 0 0 18px rgba(255, 0, 51, 0.2);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  gap: 7px;
+  background: linear-gradient(180deg, rgba(255, 0, 51, 0.24) 0%, rgba(10, 11, 20, 0.9) 100%);
+  border: 1.5px solid rgba(255, 0, 51, 0.66);
+  box-shadow: 0 4px 0 rgba(140, 0, 28, 0.72), 0 8px 22px rgba(0, 0, 0, 0.58), inset 0 0 16px rgba(255, 0, 51, 0.2);
   color: #ffffff;
   font-family: 'Orbitron', sans-serif;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease, box-shadow 0.08s ease;
 }
 
-.cyber-boost-btn svg {
+.cyber-shift-arrow {
+  font-size: 15px;
+  line-height: 1;
   color: var(--neon-bright);
-  filter: drop-shadow(0 0 8px rgba(255, 0, 51, 0.7));
 }
 
-.cyber-boost-btn.is-active {
-  transform: scale(0.94);
-  background: radial-gradient(circle at center, rgba(255, 42, 85, 0.92) 0%, rgba(190, 0, 38, 0.95) 100%);
+.cyber-shift-btn.is-active {
+  transform: translateY(3px);
+  background: linear-gradient(180deg, rgba(255, 42, 85, 0.95) 0%, rgba(190, 0, 38, 0.96) 100%);
   border-color: #ffffff;
-  box-shadow: 0 0 28px rgba(255, 0, 51, 0.85), inset 0 0 14px rgba(255, 255, 255, 0.35);
+  box-shadow: 0 1px 0 rgba(140, 0, 28, 0.9), 0 0 24px rgba(255, 0, 51, 0.85), inset 0 0 12px rgba(255, 255, 255, 0.3);
 }
 
-.cyber-boost-btn.is-active svg {
+.cyber-shift-btn.is-active .cyber-shift-arrow {
   color: #ffffff;
-}
-
-.cyber-joystick-label {
-  font-family: 'Orbitron', sans-serif;
-  font-size: 7.5px;
-  letter-spacing: 0.16em;
-  color: rgba(255, 255, 255, 0.58);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
 
 /* Portrait Rotate & Fullscreen Prompt */
@@ -986,6 +903,28 @@
   border-bottom: 1px solid rgba(255, 0, 51, 0.22);
 }
 
+.cyber-audio-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cyber-audio-close {
+  background: none;
+  border: none;
+  color: var(--cyber-muted);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease;
+}
+
+.cyber-audio-close:hover {
+  color: #ffffff;
+}
+
 .cyber-audio-status {
   font-size: 8px;
   letter-spacing: 0.16em;
@@ -1118,31 +1057,42 @@
   .brand-title { font-size: 14px; }
   .brand-sub { font-size: 9px; }
   .hud-nav-row { gap: 6px; }
-  .cyber-audio-panel { width: min(236px, calc(100vw - 28px)); padding: 10px 12px; }
+  .cyber-audio-panel {
+    width: min(320px, calc(100vw - 28px));
+    padding: 10px 12px;
+    max-height: calc(100dvh - 148px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .cyber-audio-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
   .telemetry { display: none; }
   .hint-bar { display: none; }
   .cyber-btn { padding: 7px 10px; font-size: 9px; }
-  .cyber-joystick-wrap {
+  .cyber-wad-pad {
     left: max(14px, env(safe-area-inset-left));
     bottom: max(12px, env(safe-area-inset-bottom));
+    gap: 5px;
+  }
+  .cyber-wad-row {
+    gap: 5px;
+  }
+  .cyber-keycap-btn {
+    width: 46px;
+    height: 46px;
+    font-size: 15px;
   }
   .cyber-right-controls {
     right: max(14px, env(safe-area-inset-right));
     bottom: max(12px, env(safe-area-inset-bottom));
-    gap: 8px;
   }
-  .cyber-joystick {
-    width: 88px;
-    height: 88px;
-  }
-  .cyber-brake-btn {
-    width: 52px;
-    height: 52px;
-    margin-bottom: 18px;
-  }
-  .cyber-boost-btn {
-    width: 82px;
-    height: 82px;
+  .cyber-shift-btn {
+    min-width: 96px;
+    height: 48px;
+    font-size: 11px;
   }
   .cyber-speedometer {
     bottom: 0;
@@ -1200,27 +1150,21 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
-  .cyber-joystick-wrap {
+  .cyber-wad-pad {
     left: 10px;
   }
   .cyber-right-controls {
     right: 10px;
-    gap: 6px;
   }
-  .cyber-joystick {
-    width: 78px;
-    height: 78px;
+  .cyber-keycap-btn {
+    width: 42px;
+    height: 42px;
+    font-size: 14px;
   }
-  .cyber-brake-btn {
-    width: 44px;
+  .cyber-shift-btn {
+    min-width: 84px;
     height: 44px;
-    margin-bottom: 18px;
-    font-size: 6.5px;
-  }
-  .cyber-boost-btn {
-    width: 70px;
-    height: 70px;
-    font-size: 8px;
+    font-size: 10px;
   }
   .cyber-speedometer {
     bottom: 0;
@@ -1308,7 +1252,7 @@
 .cyber-world.is-cinema-transition .cyber-prompt,
 .cyber-world.is-cinema-transition .cyber-speedometer,
 .cyber-world.is-cinema-transition .cyber-controls-hint,
-.cyber-world.is-cinema-transition .cyber-joystick-wrap,
+.cyber-world.is-cinema-transition .cyber-wad-pad,
 .cyber-world.is-cinema-transition .cyber-right-controls,
 .cyber-world.is-cinema-transition .cyber-perimeter-notice,
 .cyber-world.is-cinema-transition .cyber-comms-dock {
@@ -2074,10 +2018,53 @@
   letter-spacing: 0.08em;
 }
 
-.cyber-mod-actions {
+  .cyber-mod-actions {
   display: flex;
   justify-content: center;
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 18px;
+}
+
+@media (max-width: 960px), (hover: none) and (pointer: coarse) {
+  /* Disable costly per-frame backdrop-filter blur over WebGL on mobile */
+  .cyber-btn,
+  .cyber-audio-panel,
+  .cyber-pilots-panel,
+  .cyber-comms-panel,
+  .cyber-comms-toast,
+  .cyber-speedometer,
+  .cyber-prompt,
+  .cyber-perimeter-notice {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .cyber-audio-panel,
+  .cyber-pilots-panel,
+  .cyber-comms-panel,
+  .cyber-comms-toast {
+    background: rgba(8, 10, 18, 0.94);
+  }
+
+  /* Keep CHAT toggle cleanly above W/A/D pad, and anchor open chat at top so mobile keyboard doesn't hide it */
+  .cyber-comms-dock {
+    left: max(14px, env(safe-area-inset-left));
+    top: auto;
+    bottom: max(124px, calc(env(safe-area-inset-bottom) + 116px));
+  }
+  .cyber-comms-dock.is-open {
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 36;
+    align-items: center;
+  }
+  .cyber-comms-panel {
+    width: min(340px, calc(100vw - 28px));
+  }
+  .cyber-comms-messages {
+    min-height: 68px;
+    max-height: min(116px, calc(100dvh - 220px));
+  }
 }

@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowUpRight,
   ExternalLink,
-  Flame,
   Github,
   Mail,
   Maximize2,
@@ -67,16 +65,13 @@ export default function CyberWorld(_props: CyberWorldProps) {
   const inputRef = useRef<ControlInput>({ forward: 0, turn: 0, boost: false });
   const craftRef = useRef<CraftState>({ x: 0, z: 0, yaw: 0, speed: 0 });
   const keysRef = useRef(new Set<string>());
-  const joyOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
-  const joyWrapRef = useRef<HTMLDivElement>(null);
-  const joyKnobRef = useRef<HTMLDivElement>(null);
-  const joyStickVecRef = useRef({ forward: 0, turn: 0 });
+  const wadStateRef = useRef({ w: false, a: false, d: false });
+  const keyWBtnRef = useRef<HTMLButtonElement>(null);
+  const keyABtnRef = useRef<HTMLButtonElement>(null);
+  const keyDBtnRef = useRef<HTMLButtonElement>(null);
   const boostBtnRef = useRef<HTMLButtonElement>(null);
   const boostPointerIdRef = useRef<number | null>(null);
   const mobileBoostRef = useRef(false);
-  const brakeBtnRef = useRef<HTMLButtonElement>(null);
-  const brakePointerIdRef = useRef<number | null>(null);
-  const mobileBrakeRef = useRef(false);
 
   // Live HUD refs (updated at 60fps via rAF with zero React re-renders)
   const speedBoxRef = useRef<HTMLDivElement>(null);
@@ -278,16 +273,13 @@ export default function CyberWorld(_props: CyberWorldProps) {
         setAudioOpen(false);
         setPilotsOpen(false);
         keysRef.current.clear();
-        joyOriginRef.current = null;
-        joyStickVecRef.current = { forward: 0, turn: 0 };
+        wadStateRef.current = { w: false, a: false, d: false };
         mobileBoostRef.current = false;
         boostPointerIdRef.current = null;
-        mobileBrakeRef.current = false;
-        brakePointerIdRef.current = null;
-        if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-        joyWrapRef.current?.classList.remove('is-active');
+        keyWBtnRef.current?.classList.remove('is-active');
+        keyABtnRef.current?.classList.remove('is-active');
+        keyDBtnRef.current?.classList.remove('is-active');
         boostBtnRef.current?.classList.remove('is-active');
-        brakeBtnRef.current?.classList.remove('is-active');
         inputRef.current = { forward: 0, turn: 0, boost: false };
       },
       onCinemaBlackoutStart: () => {
@@ -444,21 +436,23 @@ export default function CyberWorld(_props: CyberWorldProps) {
     soundRef.current?.setDucked(!!selectedZone || blocked);
     if (selectedZone && !prevSelectedRef.current) {
       soundRef.current?.playModalOpen();
-      resetJoy();
+      resetWadKeys();
       setMobileBoost(false);
-      setMobileBrake(false);
     } else if (!selectedZone && prevSelectedRef.current) {
       soundRef.current?.playModalClose();
     }
     prevSelectedRef.current = selectedZone;
   }, [selectedZone, moderation.banned, moderation.kickedReason]);
 
-  // 60fps HUD speedometer & reactive keycap telemetry loop
+  // 60fps HUD speedometer & reactive keycap telemetry loop (throttled ~30fps on mobile)
   useEffect(() => {
     let raf = 0;
     let smoothedSpeed = 0;
-    const updateHud = () => {
+    let lastHudTs = 0;
+    const updateHud = (now: number) => {
       raf = requestAnimationFrame(updateHud);
+      if (initialMobileRef.current && now - lastHudTs < 32) return;
+      lastHudTs = now;
       const rawSpeed = craftRef.current.speed;
       smoothedSpeed += (rawSpeed - smoothedSpeed) * 0.2;
       const knots = Math.round(smoothedSpeed * 18);
@@ -629,73 +623,31 @@ export default function CyberWorld(_props: CyberWorldProps) {
     };
   }, [activeZone, selectedZone]);
 
-  // Mobile Virtual Joystick & Multitouch Boost / Brake
-  const maxJoy = 34;
+  // Mobile Touch Controls (W / A / D Keys + Multitouch SHIFT Boost)
   const syncMobileInput = () => {
-    const joy = joyStickVecRef.current;
-    const braking = mobileBrakeRef.current;
-    const boosting = mobileBoostRef.current && !braking;
-    inputRef.current.turn = joy.turn;
+    const { w, a, d } = wadStateRef.current;
+    const boosting = mobileBoostRef.current;
+    const forward = w ? 1 : 0;
+    const turn = (a ? -1 : 0) + (d ? 1 : 0);
+    inputRef.current.turn = turn;
     inputRef.current.boost = boosting;
-    if (braking) {
-      inputRef.current.forward = -1;
-      return;
-    }
-    inputRef.current.forward = boosting
-      ? joy.forward < -0.1
-        ? joy.forward
-        : Math.max(joy.forward, 0.92)
-      : joy.forward;
+    inputRef.current.forward = boosting ? Math.max(forward, 0.92) : forward;
   };
 
-  const updateJoy = (clientX: number, clientY: number) => {
-    if (cinemaPhaseRef.current !== 'NONE') return;
-    const origin = joyOriginRef.current;
-    if (!origin) return;
-    const dx = clientX - origin.cx;
-    const dy = clientY - origin.cy;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, maxJoy);
-    const angle = Math.atan2(dy, dx);
-    const kx = Math.cos(angle) * clamped;
-    const ky = Math.sin(angle) * clamped;
-
-    if (joyKnobRef.current) {
-      joyKnobRef.current.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
-    }
-
-    const normMag = clamped / maxJoy;
-    const deadzone = 0.1;
-    if (normMag <= deadzone) {
-      joyStickVecRef.current = { forward: 0, turn: 0 };
-      syncMobileInput();
-      return;
-    }
-
-    const scaled = (normMag - deadzone) / (1 - deadzone);
-    const normX = Math.cos(angle) * scaled;
-    const normY = Math.sin(angle) * scaled;
-    const progressiveTurn = Math.sign(normX) * Math.pow(Math.abs(normX), 1.2);
-
-    // Keep lateral steering smooth without accidentally triggering airbrake on slight downward thumb drift
-    let forward = 0;
-    if (normY < 0) {
-      forward = -normY;
-    } else if (normY > 0.36) {
-      forward = -((normY - 0.36) / 0.64);
-    }
-
-    joyStickVecRef.current = { forward, turn: progressiveTurn };
+  const setWadKey = (key: 'w' | 'a' | 'd', active: boolean) => {
+    if (cinemaPhaseRef.current !== 'NONE' && active) return;
+    if (wadStateRef.current[key] === active) return;
+    wadStateRef.current[key] = active;
+    const btnRef = key === 'w' ? keyWBtnRef : key === 'a' ? keyABtnRef : keyDBtnRef;
+    btnRef.current?.classList.toggle('is-active', active);
     syncMobileInput();
   };
 
-  const resetJoy = () => {
-    joyOriginRef.current = null;
-    joyStickVecRef.current = { forward: 0, turn: 0 };
-    if (joyKnobRef.current) {
-      joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-    }
-    joyWrapRef.current?.classList.remove('is-active');
+  const resetWadKeys = () => {
+    wadStateRef.current = { w: false, a: false, d: false };
+    keyWBtnRef.current?.classList.remove('is-active');
+    keyABtnRef.current?.classList.remove('is-active');
+    keyDBtnRef.current?.classList.remove('is-active');
     syncMobileInput();
   };
 
@@ -706,26 +658,16 @@ export default function CyberWorld(_props: CyberWorldProps) {
     syncMobileInput();
   };
 
-  const setMobileBrake = (active: boolean) => {
-    if (cinemaPhaseRef.current !== 'NONE' && active) return;
-    mobileBrakeRef.current = active;
-    brakeBtnRef.current?.classList.toggle('is-active', active);
-    syncMobileInput();
-  };
-
   useEffect(() => {
     const releaseAllInputs = () => {
       keysRef.current.clear();
-      joyOriginRef.current = null;
-      joyStickVecRef.current = { forward: 0, turn: 0 };
+      wadStateRef.current = { w: false, a: false, d: false };
       mobileBoostRef.current = false;
       boostPointerIdRef.current = null;
-      mobileBrakeRef.current = false;
-      brakePointerIdRef.current = null;
-      if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-      joyWrapRef.current?.classList.remove('is-active');
+      keyWBtnRef.current?.classList.remove('is-active');
+      keyABtnRef.current?.classList.remove('is-active');
+      keyDBtnRef.current?.classList.remove('is-active');
       boostBtnRef.current?.classList.remove('is-active');
-      brakeBtnRef.current?.classList.remove('is-active');
       inputRef.current = { forward: 0, turn: 0, boost: false };
       if (pttActiveRef.current) {
         pttActiveRef.current = false;
@@ -1021,9 +963,19 @@ export default function CyberWorld(_props: CyberWorldProps) {
               <div className="cyber-audio-panel" role="dialog" aria-label="Audio mixer">
                 <div className="cyber-audio-header">
                   <span>3D AUDIO MIXER</span>
-                  <span className={`cyber-audio-status${audioUnlocked && !isMasterMuted ? ' live' : ''}`}>
-                    {isMasterMuted ? 'MUTED' : audioUnlocked ? 'SPATIAL 3D' : 'STANDBY'}
-                  </span>
+                  <div className="cyber-audio-header-right">
+                    <span className={`cyber-audio-status${audioUnlocked && !isMasterMuted ? ' live' : ''}`}>
+                      {isMasterMuted ? 'MUTED' : audioUnlocked ? 'SPATIAL 3D' : 'STANDBY'}
+                    </span>
+                    <button
+                      type="button"
+                      className="cyber-audio-close"
+                      aria-label="Close audio mixer"
+                      onClick={() => setAudioOpen(false)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 </div>
                 <div className="cyber-audio-rows">
                   {audioChannels.map(({ key, label }) => {
@@ -1184,44 +1136,70 @@ export default function CyberWorld(_props: CyberWorldProps) {
         </aside>
       )}
 
-      {/* Mobile Left Flight Joystick & Right Brake/Boost Controls */}
+      {/* Mobile Left W/A/D Keys & Right SHIFT Boost */}
       {isMobile && !selectedZone && (
         <>
           <div
-            ref={joyWrapRef}
-            className="cyber-joystick-wrap"
+            className="cyber-wad-pad"
+            aria-label="Flight controls"
             onTouchStart={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
           >
-            <div
-              className="cyber-joystick"
-              aria-label="Flight joystick"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                soundRef.current?.unlock();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                const rect = e.currentTarget.getBoundingClientRect();
-                joyOriginRef.current = {
-                  id: e.pointerId,
-                  cx: rect.left + rect.width / 2,
-                  cy: rect.top + rect.height / 2,
-                };
-                joyWrapRef.current?.classList.add('is-active');
-                updateJoy(e.clientX, e.clientY);
-              }}
-              onPointerMove={(e) => {
-                if (joyOriginRef.current?.id === e.pointerId) updateJoy(e.clientX, e.clientY);
-              }}
-              onPointerUp={(e) => {
-                if (joyOriginRef.current?.id === e.pointerId) resetJoy();
-              }}
-              onPointerCancel={resetJoy}
-              onLostPointerCapture={resetJoy}
-            >
-              <div className="cyber-joystick-ring" />
-              <div ref={joyKnobRef} className="cyber-joystick-knob" />
+            <div className="cyber-wad-row is-top">
+              <button
+                ref={keyWBtnRef}
+                type="button"
+                className="cyber-keycap-btn"
+                aria-label="Thrust forward (W)"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  soundRef.current?.unlock();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setWadKey('w', true);
+                }}
+                onPointerUp={() => setWadKey('w', false)}
+                onPointerCancel={() => setWadKey('w', false)}
+                onLostPointerCapture={() => setWadKey('w', false)}
+              >
+                W
+              </button>
             </div>
-            <span className="cyber-joystick-label">MOVE</span>
+            <div className="cyber-wad-row">
+              <button
+                ref={keyABtnRef}
+                type="button"
+                className="cyber-keycap-btn"
+                aria-label="Turn left (A)"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  soundRef.current?.unlock();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setWadKey('a', true);
+                }}
+                onPointerUp={() => setWadKey('a', false)}
+                onPointerCancel={() => setWadKey('a', false)}
+                onLostPointerCapture={() => setWadKey('a', false)}
+              >
+                A
+              </button>
+              <button
+                ref={keyDBtnRef}
+                type="button"
+                className="cyber-keycap-btn"
+                aria-label="Turn right (D)"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  soundRef.current?.unlock();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setWadKey('d', true);
+                }}
+                onPointerUp={() => setWadKey('d', false)}
+                onPointerCancel={() => setWadKey('d', false)}
+                onLostPointerCapture={() => setWadKey('d', false)}
+              >
+                D
+              </button>
+            </div>
           </div>
 
           <div
@@ -1230,69 +1208,35 @@ export default function CyberWorld(_props: CyberWorldProps) {
             onContextMenu={(e) => e.preventDefault()}
           >
             <button
-              ref={brakeBtnRef}
+              ref={boostBtnRef}
               type="button"
-              className="cyber-brake-btn"
-              aria-label="Stop ship"
+              className="cyber-shift-btn"
+              aria-label="Speed boost (SHIFT)"
               onPointerDown={(e) => {
                 e.stopPropagation();
                 soundRef.current?.unlock();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                brakePointerIdRef.current = e.pointerId;
-                setMobileBrake(true);
+                boostPointerIdRef.current = e.pointerId;
+                setMobileBoost(true);
               }}
               onPointerUp={(e) => {
-                if (brakePointerIdRef.current === e.pointerId) {
-                  brakePointerIdRef.current = null;
-                  setMobileBrake(false);
+                if (boostPointerIdRef.current === e.pointerId) {
+                  boostPointerIdRef.current = null;
+                  setMobileBoost(false);
                 }
               }}
               onPointerCancel={() => {
-                brakePointerIdRef.current = null;
-                setMobileBrake(false);
+                boostPointerIdRef.current = null;
+                setMobileBoost(false);
               }}
               onLostPointerCapture={() => {
-                brakePointerIdRef.current = null;
-                setMobileBrake(false);
+                boostPointerIdRef.current = null;
+                setMobileBoost(false);
               }}
             >
-              <ArrowDown size={15} strokeWidth={2.4} />
-              <span>STOP</span>
+              <span className="cyber-shift-arrow" aria-hidden="true">⇧</span>
+              <span>SHIFT</span>
             </button>
-
-            <div className="cyber-boost-wrap">
-              <button
-                ref={boostBtnRef}
-                type="button"
-                className="cyber-boost-btn"
-                aria-label="Speed boost"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  soundRef.current?.unlock();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  boostPointerIdRef.current = e.pointerId;
-                  setMobileBoost(true);
-                }}
-                onPointerUp={(e) => {
-                  if (boostPointerIdRef.current === e.pointerId) {
-                    boostPointerIdRef.current = null;
-                    setMobileBoost(false);
-                  }
-                }}
-                onPointerCancel={() => {
-                  boostPointerIdRef.current = null;
-                  setMobileBoost(false);
-                }}
-                onLostPointerCapture={() => {
-                  boostPointerIdRef.current = null;
-                  setMobileBoost(false);
-                }}
-              >
-                <Flame size={20} strokeWidth={2.2} />
-                <span>BOOST</span>
-              </button>
-              <span className="cyber-joystick-label">GO FAST</span>
-            </div>
           </div>
         </>
       )}
